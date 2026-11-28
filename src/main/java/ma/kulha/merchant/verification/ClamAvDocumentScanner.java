@@ -34,7 +34,7 @@ public class ClamAvDocumentScanner implements DocumentScanner {
             socket.setSoTimeout(timeoutMillis);
             try (DataOutputStream output = new DataOutputStream(socket.getOutputStream());
                  BufferedReader input = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII))) {
-                output.write("zINSTREAM\0".getBytes(StandardCharsets.US_ASCII));
+                output.write("INSTREAM\0".getBytes(StandardCharsets.US_ASCII));
                 int offset = 0;
                 while (offset < document.length) {
                     int length = Math.min(64 * 1024, document.length - offset);
