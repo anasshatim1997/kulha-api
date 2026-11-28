@@ -19,9 +19,9 @@ public class ClamAvDocumentScanner implements DocumentScanner {
     private final int timeoutMillis;
 
     public ClamAvDocumentScanner(
-            @Value("\${kulha.documents.scanner.host:localhost}") String host,
-            @Value("\${kulha.documents.scanner.port:3310}") int port,
-            @Value("\${kulha.documents.scanner.timeout-ms:10000}") int timeoutMillis) {
+            @Value("${kulha.documents.scanner.host:localhost}") String host,
+            @Value("${kulha.documents.scanner.port:3310}") int port,
+            @Value("${kulha.documents.scanner.timeout-ms:10000}") int timeoutMillis) {
         this.host = host;
         this.port = port;
         this.timeoutMillis = timeoutMillis;
