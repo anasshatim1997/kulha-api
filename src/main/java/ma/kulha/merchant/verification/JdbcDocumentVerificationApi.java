@@ -1,6 +1,7 @@
 package ma.kulha.merchant.verification;
 
 import tools.jackson.databind.ObjectMapper;
+import ma.kulha.admin.application.AuditApi;
 import java.io.IOException;
 import java.sql.Types;
 import java.time.Instant;
@@ -17,12 +18,14 @@ public class JdbcDocumentVerificationApi implements DocumentVerificationApi {
     private final DocumentVerificationService storage;
     private final OcrProvider ocr;
     private final ObjectMapper mapper;
+    private final AuditApi audit;
 
-    JdbcDocumentVerificationApi(JdbcClient jdbc, DocumentVerificationService storage, OcrProvider ocr, ObjectMapper mapper) {
+    JdbcDocumentVerificationApi(JdbcClient jdbc, DocumentVerificationService storage, OcrProvider ocr, ObjectMapper mapper, AuditApi audit) {
         this.jdbc = jdbc;
         this.storage = storage;
         this.ocr = ocr;
         this.mapper = mapper;
+        this.audit = audit;
     }
 
     @Override
@@ -79,6 +82,24 @@ public class JdbcDocumentVerificationApi implements DocumentVerificationApi {
         jdbc.sql("UPDATE merchant.merchant_document_requests SET status=:status,updated_at=:now WHERE id=:id").param("status",decision.equals("REUPLOAD_REQUIRED")?"REUPLOAD_REQUIRED":decision).param("now",now).param("id",document.requestId()).update();
         return new DocumentVerificationDtos.DocumentView(document.id(),document.requestId(),document.merchantId(),document.originalFilename(),document.contentType(),document.sizeBytes(),decision,document.ocrStatus(),document.ocrPayload(),document.createdAt());
     }
+
+    @Override
+    public DocumentVerificationDtos.DocumentContent download(UUID adminId, UUID documentId) {
+        var document = jdbc.sql("SELECT storage_key, original_filename, content_type FROM merchant.merchant_documents WHERE id=:id")
+            .param("id", documentId)
+            .query((rs, n) -> new StoredDocumentInfo(rs.getString("storage_key"), rs.getString("original_filename"), rs.getString("content_type")))
+            .optional().orElseThrow();
+        try {
+            byte[] content = storage.read(document.storageKey());
+            audit.append(adminId, "MERCHANT_DOCUMENT_ACCESSED", "MERCHANT_DOCUMENT", documentId.toString(), null, "SUCCESS");
+            return new DocumentVerificationDtos.DocumentContent(content, document.contentType(), document.filename());
+        } catch (IOException e) {
+            audit.append(adminId, "MERCHANT_DOCUMENT_ACCESS_FAILED", "MERCHANT_DOCUMENT", documentId.toString(), null, "FAILURE");
+            throw new IllegalStateException("Unable to read document", e);
+        }
+    }
+
+    private record StoredDocumentInfo(String storageKey, String filename, String contentType) {}
 
     private UUID merchantForOwner(UUID ownerId) {
         return jdbc.sql("SELECT id FROM merchant.merchants WHERE owner_user_id=:owner").param("owner",ownerId).query(UUID.class).optional().orElseThrow();
