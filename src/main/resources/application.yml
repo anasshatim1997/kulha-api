@@ -111,3 +111,8 @@ kulha:
       tesseract-command: ${KULHA_TESSERACT_COMMAND:tesseract}
       pdf-to-image-command: ${KULHA_PDF_TO_IMAGE_COMMAND:pdftoppm}
       languages: ${KULHA_OCR_LANGUAGES:ara+fra}
+    scanner:
+      enabled: ${KULHA_DOCUMENT_SCANNER_ENABLED:false}
+      host: ${KULHA_CLAMAV_HOST:localhost}
+      port: ${KULHA_CLAMAV_PORT:3310}
+      timeout-ms: ${KULHA_CLAMAV_TIMEOUT_MS:10000}
