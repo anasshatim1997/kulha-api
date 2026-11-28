@@ -46,11 +46,12 @@ public class DocumentVerificationService {
         if (file == null || file.isEmpty()) throw new IllegalArgumentException("A document is required");
         if (file.getSize() > maxBytes) throw new IllegalArgumentException("Document exceeds maximum size");
         byte[] bytes = file.getBytes();
+        if (bytes.length > maxBytes) throw new IllegalArgumentException("Document exceeds maximum size");
         String type = detectContentType(bytes);
         if (type == null) throw new IllegalArgumentException("Only valid JPEG, PNG and PDF files are accepted");
         String suppliedName = file.getOriginalFilename() == null ? "document" : file.getOriginalFilename();
-        String filename = Path.of(suppliedName.replace((char) 92, '/')).getFileName().toString()
-                .replaceAll("[\\p{Cntrl}]", "");
+        String safeName = suppliedName.replace((char) 92, '/').replaceAll("[\\p{Cntrl}]", "");
+        String filename = safeName.substring(safeName.lastIndexOf('/') + 1);
         if (filename.isBlank()) filename = "document";
         if (filename.length() > 255) filename = filename.substring(filename.length() - 255);
         UUID id = UUID.randomUUID();
