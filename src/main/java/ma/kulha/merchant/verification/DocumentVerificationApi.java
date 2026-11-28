@@ -8,4 +8,5 @@ public interface DocumentVerificationApi {
     DocumentVerificationDtos.DocumentView upload(UUID ownerId, UUID requestId, MultipartFile file);
     List<DocumentVerificationDtos.DocumentView> adminDocuments(UUID merchantId);
     DocumentVerificationDtos.DocumentView review(UUID adminId, UUID documentId, DocumentVerificationDtos.ReviewDocumentRequest request);
+    DocumentVerificationDtos.DocumentContent download(UUID adminId, UUID documentId);
 }
