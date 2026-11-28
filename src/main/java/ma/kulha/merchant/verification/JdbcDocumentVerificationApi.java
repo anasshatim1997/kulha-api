@@ -71,9 +71,10 @@ public class JdbcDocumentVerificationApi implements DocumentVerificationApi {
                     .param("id", id).param("request", requestId).param("merchant", merchantId).param("key", stored.storageKey())
                     .param("name", stored.originalFilename()).param("type", stored.contentType()).param("size", stored.sizeBytes())
                     .param("ocrStatus", ocrStatus).param("payload", mapper.writeValueAsString(extracted))
-                    .param("owner", ownerId).param("now", now).update();
+                    .param("owner", ownerId).param("now", toDb(now), Types.TIMESTAMP_WITH_TIMEZONE).update();
             jdbc.sql("UPDATE merchant.merchant_document_requests SET status='SUBMITTED',updated_at=:now WHERE id=:id")
-                    .param("now", now).param("id", requestId).update();
+                    .param("now", toDb(now), Types.TIMESTAMP_WITH_TIMEZONE).param("id", requestId).update();
+            audit.append(ownerId, "MERCHANT_DOCUMENT_UPLOADED", "MERCHANT_DOCUMENT", id.toString(), null, "SUCCESS");
             return new DocumentVerificationDtos.DocumentView(id, requestId, merchantId, stored.originalFilename(), stored.contentType(),
                     stored.sizeBytes(), "UPLOADED", ocrStatus, extracted, now);
         } catch (IOException e) {
