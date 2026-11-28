@@ -29,8 +29,8 @@ public class DocumentVerificationService {
 
     public DocumentVerificationService(
             @Value("${kulha.documents.storage-path:./private-documents}") String storagePath,
-            @Value("\${kulha.documents.max-bytes:10485760}") long maxBytes,
-            @Value("\${kulha.documents.encryption-key-base64:}") String encryptionKeyBase64) {
+            @Value("${kulha.documents.max-bytes:10485760}") long maxBytes,
+            @Value("${kulha.documents.encryption-key-base64:}") String encryptionKeyBase64) {
         this.root = Path.of(storagePath).toAbsolutePath().normalize();
         this.maxBytes = maxBytes;
         if (encryptionKeyBase64 == null || encryptionKeyBase64.isBlank()) {
