@@ -106,3 +106,8 @@ kulha:
     storage-path: ${KULHA_DOCUMENT_STORAGE_PATH:./private-documents}
     max-bytes: ${KULHA_DOCUMENT_MAX_BYTES:10485760}
     encryption-key-base64: ${KULHA_DOCUMENTS_ENCRYPTION_KEY_BASE64:}
+    ocr:
+      enabled: ${KULHA_DOCUMENT_OCR_ENABLED:false}
+      tesseract-command: ${KULHA_TESSERACT_COMMAND:tesseract}
+      pdf-to-image-command: ${KULHA_PDF_TO_IMAGE_COMMAND:pdftoppm}
+      languages: ${KULHA_OCR_LANGUAGES:ara+fra}
