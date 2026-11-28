@@ -39,6 +39,7 @@ public class JdbcDocumentVerificationApi implements DocumentVerificationApi {
         Instant now = Instant.now();
         jdbc.sql("INSERT INTO merchant.merchant_document_requests(id,merchant_id,document_type,description,due_at,status,requested_by,created_at,updated_at) VALUES(:id,:merchant,:type,:description,:due,'REQUESTED',:admin,:now,:now)")
             .param("id",id).param("merchant",merchantId).param("type",request.documentType()).param("description",request.description()).param("due",toDb(request.dueAt()),Types.TIMESTAMP_WITH_TIMEZONE).param("admin",adminId).param("now",toDb(now),Types.TIMESTAMP_WITH_TIMEZONE).update();
+        audit.append(adminId, "MERCHANT_DOCUMENT_REQUESTED", "MERCHANT", merchantId.toString(), null, "SUCCESS");
         return new DocumentVerificationDtos.DocumentRequestView(id,merchantId,request.documentType(),request.description(),request.dueAt(),"REQUESTED",now);
     }
 
