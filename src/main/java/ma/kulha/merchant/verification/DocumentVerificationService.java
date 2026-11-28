@@ -28,7 +28,7 @@ public class DocumentVerificationService {
     private final SecureRandom secureRandom = new SecureRandom();
 
     public DocumentVerificationService(
-            @Value("\${kulha.documents.storage-path:./private-documents}") String storagePath,
+            @Value("${kulha.documents.storage-path:./private-documents}") String storagePath,
             @Value("\${kulha.documents.max-bytes:10485760}") long maxBytes,
             @Value("\${kulha.documents.encryption-key-base64:}") String encryptionKeyBase64) {
         this.root = Path.of(storagePath).toAbsolutePath().normalize();
