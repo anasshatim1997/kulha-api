@@ -11,6 +11,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class JdbcDocumentVerificationApi implements DocumentVerificationApi {
@@ -29,6 +30,7 @@ public class JdbcDocumentVerificationApi implements DocumentVerificationApi {
     }
 
     @Override
+    @Transactional
     public DocumentVerificationDtos.DocumentRequestView request(UUID adminId, UUID merchantId, DocumentVerificationDtos.RequestDocumentRequest request) {
         if (jdbc.sql("SELECT id FROM merchant.merchants WHERE id=:id").param("id", merchantId).query(UUID.class).optional().isEmpty()) throw new IllegalArgumentException("Merchant not found");
         UUID id = UUID.randomUUID();
@@ -46,6 +48,7 @@ public class JdbcDocumentVerificationApi implements DocumentVerificationApi {
     }
 
     @Override
+    @Transactional
     public DocumentVerificationDtos.DocumentView upload(UUID ownerId, UUID requestId, MultipartFile file) {
         UUID merchantId=merchantForOwner(ownerId);
         var request=jdbc.sql("SELECT merchant_id,status,document_type FROM merchant.merchant_document_requests WHERE id=:id").param("id",requestId).query((rs,n)->new RequestInfo(rs.getObject("merchant_id",UUID.class),rs.getString("status"),rs.getString("document_type"))).optional().orElseThrow();
@@ -71,6 +74,7 @@ public class JdbcDocumentVerificationApi implements DocumentVerificationApi {
     }
 
     @Override
+    @Transactional
     public DocumentVerificationDtos.DocumentView review(UUID adminId, UUID documentId, DocumentVerificationDtos.ReviewDocumentRequest request) {
         String decision=request.decision().trim().toUpperCase();
         if(!List.of("VERIFIED","REJECTED","REUPLOAD_REQUIRED").contains(decision)) throw new IllegalArgumentException("Invalid review decision");
@@ -80,10 +84,12 @@ public class JdbcDocumentVerificationApi implements DocumentVerificationApi {
         jdbc.sql("INSERT INTO merchant.merchant_document_reviews(id,document_id,reviewed_by,decision,reason,created_at) VALUES(:id,:doc,:admin,:decision,:reason,:now)").param("id",UUID.randomUUID()).param("doc",documentId).param("admin",adminId).param("decision",decision).param("reason",request.reason(),Types.VARCHAR).param("now",now).update();
         jdbc.sql("UPDATE merchant.merchant_documents SET status=:status,updated_at=:now WHERE id=:id").param("status",decision).param("now",now).param("id",documentId).update();
         jdbc.sql("UPDATE merchant.merchant_document_requests SET status=:status,updated_at=:now WHERE id=:id").param("status",decision.equals("REUPLOAD_REQUIRED")?"REUPLOAD_REQUIRED":decision).param("now",now).param("id",document.requestId()).update();
+        audit.append(adminId, "MERCHANT_DOCUMENT_REVIEWED", "MERCHANT_DOCUMENT", documentId.toString(), request.reason(), decision);
         return new DocumentVerificationDtos.DocumentView(document.id(),document.requestId(),document.merchantId(),document.originalFilename(),document.contentType(),document.sizeBytes(),decision,document.ocrStatus(),document.ocrPayload(),document.createdAt());
     }
 
     @Override
+    @Transactional
     public DocumentVerificationDtos.DocumentContent download(UUID adminId, UUID documentId) {
         var document = jdbc.sql("SELECT storage_key, original_filename, content_type FROM merchant.merchant_documents WHERE id=:id")
             .param("id", documentId)
