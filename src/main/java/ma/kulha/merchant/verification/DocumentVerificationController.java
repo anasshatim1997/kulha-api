@@ -39,7 +39,7 @@ public class DocumentVerificationController {
                 .contentType(MediaType.parseMediaType(document.contentType()))
                 .contentLength(document.content().length)
                 .cacheControl(CacheControl.noStore())
-                .header(HttpHeaders.X_CONTENT_TYPE_OPTIONS, "nosniff")
+                .header("X-Content-Type-Options", "nosniff")
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(document.filename()).build().toString())
                 .body(document.content());
     }
