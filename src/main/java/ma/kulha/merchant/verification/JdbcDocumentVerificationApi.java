@@ -5,6 +5,8 @@ import ma.kulha.admin.application.AuditApi;
 import java.io.IOException;
 import java.sql.Types;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -36,7 +38,7 @@ public class JdbcDocumentVerificationApi implements DocumentVerificationApi {
         UUID id = UUID.randomUUID();
         Instant now = Instant.now();
         jdbc.sql("INSERT INTO merchant.merchant_document_requests(id,merchant_id,document_type,description,due_at,status,requested_by,created_at,updated_at) VALUES(:id,:merchant,:type,:description,:due,'REQUESTED',:admin,:now,:now)")
-            .param("id",id).param("merchant",merchantId).param("type",request.documentType()).param("description",request.description()).param("due",request.dueAt(),Types.TIMESTAMP_WITH_TIMEZONE).param("admin",adminId).param("now",now).update();
+            .param("id",id).param("merchant",merchantId).param("type",request.documentType()).param("description",request.description()).param("due",toDb(request.dueAt()),Types.TIMESTAMP_WITH_TIMEZONE).param("admin",adminId).param("now",toDb(now),Types.TIMESTAMP_WITH_TIMEZONE).update();
         return new DocumentVerificationDtos.DocumentRequestView(id,merchantId,request.documentType(),request.description(),request.dueAt(),"REQUESTED",now);
     }
 
@@ -105,9 +107,9 @@ public class JdbcDocumentVerificationApi implements DocumentVerificationApi {
         var document=jdbc.sql("SELECT id,request_id,merchant_id,status,ocr_status,original_filename,content_type,size_bytes,ocr_payload,created_at FROM merchant.merchant_documents WHERE id=:id")
             .param("id",documentId).query((rs,n)->new DocumentVerificationDtos.DocumentView(rs.getObject("id",UUID.class),rs.getObject("request_id",UUID.class),rs.getObject("merchant_id",UUID.class),rs.getString("original_filename"),rs.getString("content_type"),rs.getLong("size_bytes"),rs.getString("status"),rs.getString("ocr_status"),rs.getString("ocr_payload"),rs.getTimestamp("created_at").toInstant())).optional().orElseThrow();
         Instant now=Instant.now();
-        jdbc.sql("INSERT INTO merchant.merchant_document_reviews(id,document_id,reviewed_by,decision,reason,created_at) VALUES(:id,:doc,:admin,:decision,:reason,:now)").param("id",UUID.randomUUID()).param("doc",documentId).param("admin",adminId).param("decision",decision).param("reason",request.reason(),Types.VARCHAR).param("now",now).update();
-        jdbc.sql("UPDATE merchant.merchant_documents SET status=:status,updated_at=:now WHERE id=:id").param("status",decision).param("now",now).param("id",documentId).update();
-        jdbc.sql("UPDATE merchant.merchant_document_requests SET status=:status,updated_at=:now WHERE id=:id").param("status",decision.equals("REUPLOAD_REQUIRED")?"REUPLOAD_REQUIRED":decision).param("now",now).param("id",document.requestId()).update();
+        jdbc.sql("INSERT INTO merchant.merchant_document_reviews(id,document_id,reviewed_by,decision,reason,created_at) VALUES(:id,:doc,:admin,:decision,:reason,:now)").param("id",UUID.randomUUID()).param("doc",documentId).param("admin",adminId).param("decision",decision).param("reason",request.reason(),Types.VARCHAR).param("now",toDb(now),Types.TIMESTAMP_WITH_TIMEZONE).update();
+        jdbc.sql("UPDATE merchant.merchant_documents SET status=:status,updated_at=:now WHERE id=:id").param("status",decision).param("now",toDb(now),Types.TIMESTAMP_WITH_TIMEZONE).param("id",documentId).update();
+        jdbc.sql("UPDATE merchant.merchant_document_requests SET status=:status,updated_at=:now WHERE id=:id").param("status",decision.equals("REUPLOAD_REQUIRED")?"REUPLOAD_REQUIRED":decision).param("now",toDb(now),Types.TIMESTAMP_WITH_TIMEZONE).param("id",document.requestId()).update();
         audit.append(adminId, "MERCHANT_DOCUMENT_REVIEWED", "MERCHANT_DOCUMENT", documentId.toString(), request.reason(), decision);
         return new DocumentVerificationDtos.DocumentView(document.id(),document.requestId(),document.merchantId(),document.originalFilename(),document.contentType(),document.sizeBytes(),decision,document.ocrStatus(),document.ocrPayload(),document.createdAt());
     }
@@ -130,6 +132,10 @@ public class JdbcDocumentVerificationApi implements DocumentVerificationApi {
     }
 
     private record StoredDocumentInfo(String storageKey, String filename, String contentType) {}
+
+    private static OffsetDateTime toDb(Instant instant) {
+        return instant == null ? null : instant.atOffset(ZoneOffset.UTC);
+    }
 
     private UUID merchantForOwner(UUID ownerId) {
         return jdbc.sql("SELECT id FROM merchant.merchants WHERE owner_user_id=:owner").param("owner",ownerId).query(UUID.class).optional().orElseThrow();
