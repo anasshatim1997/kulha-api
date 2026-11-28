@@ -1,6 +1,6 @@
 package ma.kulha.merchant.verification;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.sql.Types;
 import java.time.Instant;
