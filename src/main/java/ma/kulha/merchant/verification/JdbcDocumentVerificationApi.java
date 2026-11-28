@@ -24,13 +24,15 @@ public class JdbcDocumentVerificationApi implements DocumentVerificationApi {
     private final OcrProvider ocr;
     private final ObjectMapper mapper;
     private final AuditApi audit;
+    private final DocumentScanner scanner;
 
-    JdbcDocumentVerificationApi(JdbcClient jdbc, DocumentVerificationService storage, OcrProvider ocr, ObjectMapper mapper, AuditApi audit) {
+    JdbcDocumentVerificationApi(JdbcClient jdbc, DocumentVerificationService storage, OcrProvider ocr, ObjectMapper mapper, AuditApi audit, DocumentScanner scanner) {
         this.jdbc = jdbc;
         this.storage = storage;
         this.ocr = ocr;
         this.mapper = mapper;
         this.audit = audit;
+        this.scanner = scanner;
     }
 
     @Override
@@ -66,6 +68,7 @@ public class JdbcDocumentVerificationApi implements DocumentVerificationApi {
         try {
             stored = storage.store(merchantId, file);
             var storedFile = stored;
+            scanner.scan(file.getBytes());
             if (TransactionSynchronizationManager.isSynchronizationActive()) {
                 TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                     @Override
