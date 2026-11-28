@@ -21,9 +21,9 @@ public class TesseractOcrProvider implements OcrProvider {
     private final String languages;
 
     public TesseractOcrProvider(
-            @Value("\${kulha.documents.ocr.tesseract-command:tesseract}") String tesseractCommand,
-            @Value("\${kulha.documents.ocr.pdf-to-image-command:pdftoppm}") String pdfToImageCommand,
-            @Value("\${kulha.documents.ocr.languages:ara+fra}") String languages) {
+            @Value("${kulha.documents.ocr.tesseract-command:tesseract}") String tesseractCommand,
+            @Value("${kulha.documents.ocr.pdf-to-image-command:pdftoppm}") String pdfToImageCommand,
+            @Value("${kulha.documents.ocr.languages:ara+fra}") String languages) {
         this.tesseractCommand = tesseractCommand;
         this.pdfToImageCommand = pdfToImageCommand;
         this.languages = languages;
