@@ -2,11 +2,18 @@ package ma.kulha.merchant.verification;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermission;
+import java.security.GeneralSecurityException;
+import java.security.SecureRandom;
+import java.util.Base64;
 import java.util.Set;
 import java.util.UUID;
+import javax.crypto.Cipher;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -14,14 +21,25 @@ import org.springframework.web.multipart.MultipartFile;
 @Service
 public class DocumentVerificationService {
     private static final byte[] PNG_SIGNATURE = new byte[]{(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a};
+    private static final int NONCE_LENGTH = 12;
     private final Path root;
     private final long maxBytes;
+    private final SecretKeySpec encryptionKey;
+    private final SecureRandom secureRandom = new SecureRandom();
 
     public DocumentVerificationService(
-            @Value("${kulha.documents.storage-path:./private-documents}") String storagePath,
-            @Value("${kulha.documents.max-bytes:10485760}") long maxBytes) {
+            @Value("\${kulha.documents.storage-path:./private-documents}") String storagePath,
+            @Value("\${kulha.documents.max-bytes:10485760}") long maxBytes,
+            @Value("\${kulha.documents.encryption-key-base64:}") String encryptionKeyBase64) {
         this.root = Path.of(storagePath).toAbsolutePath().normalize();
         this.maxBytes = maxBytes;
+        if (encryptionKeyBase64 == null || encryptionKeyBase64.isBlank()) {
+            this.encryptionKey = null;
+        } else {
+            byte[] key = Base64.getDecoder().decode(encryptionKeyBase64);
+            if (key.length != 32) throw new IllegalArgumentException("Document encryption key must decode to exactly 32 bytes");
+            this.encryptionKey = new SecretKeySpec(key, "AES");
+        }
     }
 
     public StoredDocument store(UUID merchantId, MultipartFile file) throws IOException {
@@ -32,7 +50,7 @@ public class DocumentVerificationService {
         if (type == null) throw new IllegalArgumentException("Only valid JPEG, PNG and PDF files are accepted");
         String suppliedName = file.getOriginalFilename() == null ? "document" : file.getOriginalFilename();
         String filename = Path.of(suppliedName.replace((char) 92, '/')).getFileName().toString()
-                .replaceAll("[\\\\p{Cntrl}]", "");
+                .replaceAll("[\\p{Cntrl}]", "");
         if (filename.isBlank()) filename = "document";
         if (filename.length() > 255) filename = filename.substring(filename.length() - 255);
         UUID id = UUID.randomUUID();
@@ -42,15 +60,52 @@ public class DocumentVerificationService {
         restrictPermissions(directory, true);
         Path target = directory.resolve(id.toString()).normalize();
         if (!target.startsWith(directory)) throw new IllegalArgumentException("Invalid storage location");
-        Files.write(target, bytes, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+        Files.write(target, encrypt(bytes), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
         restrictPermissions(target, false);
         return new StoredDocument(id, target.toString(), filename, type, bytes.length);
     }
 
     public byte[] read(String storageKey) throws IOException {
         Path path = Path.of(storageKey).toAbsolutePath().normalize();
-        if (!path.startsWith(root) || !Files.isRegularFile(path)) throw new IllegalArgumentException("Document not found");
-        return Files.readAllBytes(path);
+        if (!path.startsWith(root) || !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) throw new IllegalArgumentException("Document not found");
+        if (!path.toRealPath().startsWith(root.toRealPath())) throw new IllegalArgumentException("Document not found");
+        return decrypt(Files.readAllBytes(path));
+    }
+
+    public void delete(String storageKey) throws IOException {
+        Path path = Path.of(storageKey).toAbsolutePath().normalize();
+        if (path.startsWith(root) && Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) Files.deleteIfExists(path);
+    }
+
+    private byte[] encrypt(byte[] plainText) {
+        if (encryptionKey == null) throw new IllegalStateException("Document encryption is not configured");
+        try {
+            byte[] nonce = new byte[NONCE_LENGTH];
+            secureRandom.nextBytes(nonce);
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.ENCRYPT_MODE, encryptionKey, new GCMParameterSpec(128, nonce));
+            byte[] encrypted = cipher.doFinal(plainText);
+            byte[] result = new byte[nonce.length + encrypted.length];
+            System.arraycopy(nonce, 0, result, 0, nonce.length);
+            System.arraycopy(encrypted, 0, result, nonce.length, encrypted.length);
+            return result;
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("Unable to encrypt document", e);
+        }
+    }
+
+    private byte[] decrypt(byte[] encrypted) {
+        if (encryptionKey == null) throw new IllegalStateException("Document encryption is not configured");
+        if (encrypted.length <= NONCE_LENGTH) throw new IllegalStateException("Stored document is invalid");
+        try {
+            byte[] nonce = new byte[NONCE_LENGTH];
+            System.arraycopy(encrypted, 0, nonce, 0, nonce.length);
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE, encryptionKey, new GCMParameterSpec(128, nonce));
+            return cipher.doFinal(encrypted, NONCE_LENGTH, encrypted.length - NONCE_LENGTH);
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("Unable to decrypt document", e);
+        }
     }
 
     private String detectContentType(byte[] bytes) {
