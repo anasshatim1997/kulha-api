@@ -4,6 +4,11 @@ import jakarta.validation.Valid;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
@@ -27,6 +32,18 @@ public class DocumentVerificationController {
     DocumentVerificationDtos.DocumentView upload(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID requestId,@RequestPart("file") MultipartFile file) { return api.upload(UUID.fromString(jwt.getSubject()),requestId,file); }
     @GetMapping("/admin/merchants/{merchantId}/documents")
     List<DocumentVerificationDtos.DocumentView> adminDocuments(@PathVariable UUID merchantId) { return api.adminDocuments(merchantId); }
+    @GetMapping("/admin/documents/{documentId}/content")
+    ResponseEntity<byte[]> download(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID documentId) {
+        var document = api.download(UUID.fromString(jwt.getSubject()), documentId);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(document.contentType()))
+                .contentLength(document.content().length)
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.X_CONTENT_TYPE_OPTIONS, "nosniff")
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(document.filename()).build().toString())
+                .body(document.content());
+    }
+
     @PostMapping("/admin/documents/{documentId}/review")
     DocumentVerificationDtos.DocumentView review(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID documentId,@Valid @RequestBody DocumentVerificationDtos.ReviewDocumentRequest request) { return api.review(UUID.fromString(jwt.getSubject()),documentId,request); }
 }
