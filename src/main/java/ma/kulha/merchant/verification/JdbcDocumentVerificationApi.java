@@ -14,6 +14,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 public class JdbcDocumentVerificationApi implements DocumentVerificationApi {
@@ -63,6 +65,20 @@ public class JdbcDocumentVerificationApi implements DocumentVerificationApi {
         DocumentVerificationService.StoredDocument stored = null;
         try {
             stored = storage.store(merchantId, file);
+            var storedFile = stored;
+            if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCompletion(int status) {
+                        if (status != STATUS_COMMITTED) {
+                            try {
+                                storage.delete(storedFile.storageKey());
+                            } catch (IOException ignored) {
+                            }
+                        }
+                    }
+                });
+            }
             Map<String, Object> extracted = ocr.extract(file.getBytes(), stored.contentType(), request.documentType());
             String ocrStatus = String.valueOf(extracted.getOrDefault("status", "NOT_CONFIGURED"));
             UUID id = stored.id();
@@ -107,7 +123,8 @@ public class JdbcDocumentVerificationApi implements DocumentVerificationApi {
         String decision=request.decision().trim().toUpperCase();
         if(!List.of("VERIFIED","REJECTED","REUPLOAD_REQUIRED").contains(decision)) throw new IllegalArgumentException("Invalid review decision");
         var document=jdbc.sql("SELECT id,request_id,merchant_id,status,ocr_status,original_filename,content_type,size_bytes,ocr_payload,created_at FROM merchant.merchant_documents WHERE id=:id")
-            .param("id",documentId).query((rs,n)->new DocumentVerificationDtos.DocumentView(rs.getObject("id",UUID.class),rs.getObject("request_id",UUID.class),rs.getObject("merchant_id",UUID.class),rs.getString("original_filename"),rs.getString("content_type"),rs.getLong("size_bytes"),rs.getString("status"),rs.getString("ocr_status"),rs.getString("ocr_payload"),rs.getTimestamp("created_at").toInstant())).optional().orElseThrow();
+            .param("id",documentId).query((rs,n)->new DocumentVerificationDtos.DocumentView(rs.getObject("id",UUID.class),rs.getObject("request_id",UUID.class),rs.getObject("merchant_id",UUID.class),rs.getString("original_filename"),rs.getString("content_type"),rs.getLong("size_bytes"),rs.getString("status"),rs.getString("ocr_status"),readPayload(rs.getString("ocr_payload")),rs.getTimestamp("created_at").toInstant())).optional().orElseThrow();
+        if (!"UPLOADED".equals(document.status())) throw new IllegalArgumentException("Document has already been reviewed");
         Instant now=Instant.now();
         jdbc.sql("INSERT INTO merchant.merchant_document_reviews(id,document_id,reviewed_by,decision,reason,created_at) VALUES(:id,:doc,:admin,:decision,:reason,:now)").param("id",UUID.randomUUID()).param("doc",documentId).param("admin",adminId).param("decision",decision).param("reason",request.reason(),Types.VARCHAR).param("now",toDb(now),Types.TIMESTAMP_WITH_TIMEZONE).update();
         jdbc.sql("UPDATE merchant.merchant_documents SET status=:status,updated_at=:now WHERE id=:id").param("status",decision).param("now",toDb(now),Types.TIMESTAMP_WITH_TIMEZONE).param("id",documentId).update();
