@@ -50,21 +50,45 @@ public class JdbcDocumentVerificationApi implements DocumentVerificationApi {
     @Override
     @Transactional
     public DocumentVerificationDtos.DocumentView upload(UUID ownerId, UUID requestId, MultipartFile file) {
-        UUID merchantId=merchantForOwner(ownerId);
-        var request=jdbc.sql("SELECT merchant_id,status,document_type FROM merchant.merchant_document_requests WHERE id=:id").param("id",requestId).query((rs,n)->new RequestInfo(rs.getObject("merchant_id",UUID.class),rs.getString("status"),rs.getString("document_type"))).optional().orElseThrow();
-        if(!request.merchantId().equals(merchantId)) throw new IllegalArgumentException("Document request not found");
-        if(!List.of("REQUESTED","REUPLOAD_REQUIRED").contains(request.status())) throw new IllegalArgumentException("This request is not accepting uploads");
+        UUID merchantId = merchantForOwner(ownerId);
+        var request = jdbc.sql("SELECT merchant_id,status,document_type FROM merchant.merchant_document_requests WHERE id=:id")
+                .param("id", requestId)
+                .query((rs, n) -> new RequestInfo(rs.getObject("merchant_id", UUID.class), rs.getString("status"), rs.getString("document_type")))
+                .optional().orElseThrow();
+        if (!request.merchantId().equals(merchantId)) throw new IllegalArgumentException("Document request not found");
+        if (!List.of("REQUESTED", "REUPLOAD_REQUIRED").contains(request.status())) throw new IllegalArgumentException("This request is not accepting uploads");
+        DocumentVerificationService.StoredDocument stored = null;
         try {
-            var stored=storage.store(merchantId,file);
-            Map<String,Object> extracted=ocr.extract(file.getBytes(),stored.contentType(),request.documentType());
-            String ocrStatus=String.valueOf(extracted.getOrDefault("status","NOT_CONFIGURED"));
-            UUID id=stored.id();
-            Instant now=Instant.now();
+            stored = storage.store(merchantId, file);
+            Map<String, Object> extracted = ocr.extract(file.getBytes(), stored.contentType(), request.documentType());
+            String ocrStatus = String.valueOf(extracted.getOrDefault("status", "NOT_CONFIGURED"));
+            UUID id = stored.id();
+            Instant now = Instant.now();
             jdbc.sql("INSERT INTO merchant.merchant_documents(id,request_id,merchant_id,storage_key,original_filename,content_type,size_bytes,status,ocr_status,ocr_payload,submitted_by,created_at,updated_at) VALUES(:id,:request,:merchant,:key,:name,:type,:size,'UPLOADED',:ocrStatus,CAST(:payload AS jsonb),:owner,:now,:now)")
-                .param("id",id).param("request",requestId).param("merchant",merchantId).param("key",stored.storageKey()).param("name",stored.originalFilename()).param("type",stored.contentType()).param("size",stored.sizeBytes()).param("ocrStatus",ocrStatus).param("payload",mapper.writeValueAsString(extracted)).param("owner",ownerId).param("now",now).update();
-            jdbc.sql("UPDATE merchant.merchant_document_requests SET status='SUBMITTED',updated_at=:now WHERE id=:id").param("now",now).param("id",requestId).update();
-            return new DocumentVerificationDtos.DocumentView(id,requestId,merchantId,stored.originalFilename(),stored.contentType(),stored.sizeBytes(),"UPLOADED",ocrStatus,extracted,now);
-        } catch(IOException e) { throw new IllegalStateException("Unable to store document",e); }
+                    .param("id", id).param("request", requestId).param("merchant", merchantId).param("key", stored.storageKey())
+                    .param("name", stored.originalFilename()).param("type", stored.contentType()).param("size", stored.sizeBytes())
+                    .param("ocrStatus", ocrStatus).param("payload", mapper.writeValueAsString(extracted))
+                    .param("owner", ownerId).param("now", now).update();
+            jdbc.sql("UPDATE merchant.merchant_document_requests SET status='SUBMITTED',updated_at=:now WHERE id=:id")
+                    .param("now", now).param("id", requestId).update();
+            return new DocumentVerificationDtos.DocumentView(id, requestId, merchantId, stored.originalFilename(), stored.contentType(),
+                    stored.sizeBytes(), "UPLOADED", ocrStatus, extracted, now);
+        } catch (IOException e) {
+            removeStoredFile(stored, e);
+            throw new IllegalStateException("Unable to store document", e);
+        } catch (RuntimeException e) {
+            removeStoredFile(stored, e);
+            throw e;
+        }
+    }
+
+    private void removeStoredFile(DocumentVerificationService.StoredDocument stored, Exception failure) {
+        if (stored == null) return;
+        try {
+            storage.delete(stored.storageKey());
+        } catch (IOException cleanupFailure) {
+            failure.addSuppressed(cleanupFailure);
+        }
     }
 
     @Override
