@@ -96,7 +96,7 @@ public class JdbcDocumentVerificationApi implements DocumentVerificationApi {
     @Override
     public List<DocumentVerificationDtos.DocumentView> adminDocuments(UUID merchantId) {
         return jdbc.sql("SELECT id,request_id,merchant_id,original_filename,content_type,size_bytes,status,ocr_status,ocr_payload,created_at FROM merchant.merchant_documents WHERE merchant_id=:merchant ORDER BY created_at DESC")
-            .param("merchant",merchantId).query((rs,n)->new DocumentVerificationDtos.DocumentView(rs.getObject("id",UUID.class),rs.getObject("request_id",UUID.class),rs.getObject("merchant_id",UUID.class),rs.getString("original_filename"),rs.getString("content_type"),rs.getLong("size_bytes"),rs.getString("status"),rs.getString("ocr_status"),rs.getString("ocr_payload"),rs.getTimestamp("created_at").toInstant())).list();
+            .param("merchant",merchantId).query((rs,n)->new DocumentVerificationDtos.DocumentView(rs.getObject("id",UUID.class),rs.getObject("request_id",UUID.class),rs.getObject("merchant_id",UUID.class),rs.getString("original_filename"),rs.getString("content_type"),rs.getLong("size_bytes"),rs.getString("status"),rs.getString("ocr_status"),readPayload(rs.getString("ocr_payload")),rs.getTimestamp("created_at").toInstant())).list();
     }
 
     @Override
@@ -132,6 +132,15 @@ public class JdbcDocumentVerificationApi implements DocumentVerificationApi {
     }
 
     private record StoredDocumentInfo(String storageKey, String filename, String contentType) {}
+
+    private Object readPayload(String payload) {
+        if (payload == null || payload.isBlank()) return Map.of();
+        try {
+            return mapper.readValue(payload, Object.class);
+        } catch (Exception e) {
+            return Map.of("status", "UNAVAILABLE");
+        }
+    }
 
     private static OffsetDateTime toDb(Instant instant) {
         return instant == null ? null : instant.atOffset(ZoneOffset.UTC);
