@@ -1,0 +1,87 @@
+package ma.kulha.merchant.verification;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.sql.Types;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
+
+@Service
+public class JdbcDocumentVerificationApi implements DocumentVerificationApi {
+    private final JdbcClient jdbc;
+    private final DocumentVerificationService storage;
+    private final OcrProvider ocr;
+    private final ObjectMapper mapper;
+
+    JdbcDocumentVerificationApi(JdbcClient jdbc, DocumentVerificationService storage, OcrProvider ocr, ObjectMapper mapper) {
+        this.jdbc = jdbc;
+        this.storage = storage;
+        this.ocr = ocr;
+        this.mapper = mapper;
+    }
+
+    @Override
+    public DocumentVerificationDtos.DocumentRequestView request(UUID adminId, UUID merchantId, DocumentVerificationDtos.RequestDocumentRequest request) {
+        if (jdbc.sql("SELECT id FROM merchant.merchants WHERE id=:id").param("id", merchantId).query(UUID.class).optional().isEmpty()) throw new IllegalArgumentException("Merchant not found");
+        UUID id = UUID.randomUUID();
+        Instant now = Instant.now();
+        jdbc.sql("INSERT INTO merchant.merchant_document_requests(id,merchant_id,document_type,description,due_at,status,requested_by,created_at,updated_at) VALUES(:id,:merchant,:type,:description,:due,'REQUESTED',:admin,:now,:now)")
+            .param("id",id).param("merchant",merchantId).param("type",request.documentType()).param("description",request.description()).param("due",request.dueAt(),Types.TIMESTAMP_WITH_TIMEZONE).param("admin",adminId).param("now",now).update();
+        return new DocumentVerificationDtos.DocumentRequestView(id,merchantId,request.documentType(),request.description(),request.dueAt(),"REQUESTED",now);
+    }
+
+    @Override
+    public List<DocumentVerificationDtos.DocumentRequestView> ownRequests(UUID ownerId) {
+        UUID merchantId = merchantForOwner(ownerId);
+        return jdbc.sql("SELECT id,merchant_id,document_type,description,due_at,status,created_at FROM merchant.merchant_document_requests WHERE merchant_id=:merchant ORDER BY created_at DESC")
+            .param("merchant",merchantId).query((rs,n)->new DocumentVerificationDtos.DocumentRequestView(rs.getObject("id",UUID.class),rs.getObject("merchant_id",UUID.class),rs.getString("document_type"),rs.getString("description"),rs.getTimestamp("due_at")==null?null:rs.getTimestamp("due_at").toInstant(),rs.getString("status"),rs.getTimestamp("created_at").toInstant())).list();
+    }
+
+    @Override
+    public DocumentVerificationDtos.DocumentView upload(UUID ownerId, UUID requestId, MultipartFile file) {
+        UUID merchantId=merchantForOwner(ownerId);
+        var request=jdbc.sql("SELECT merchant_id,status,document_type FROM merchant.merchant_document_requests WHERE id=:id").param("id",requestId).query((rs,n)->new RequestInfo(rs.getObject("merchant_id",UUID.class),rs.getString("status"),rs.getString("document_type"))).optional().orElseThrow();
+        if(!request.merchantId().equals(merchantId)) throw new IllegalArgumentException("Document request not found");
+        if(!List.of("REQUESTED","REUPLOAD_REQUIRED").contains(request.status())) throw new IllegalArgumentException("This request is not accepting uploads");
+        try {
+            var stored=storage.store(merchantId,file);
+            Map<String,Object> extracted=ocr.extract(file.getBytes(),stored.contentType(),request.documentType());
+            String ocrStatus=String.valueOf(extracted.getOrDefault("status","NOT_CONFIGURED"));
+            UUID id=stored.id();
+            Instant now=Instant.now();
+            jdbc.sql("INSERT INTO merchant.merchant_documents(id,request_id,merchant_id,storage_key,original_filename,content_type,size_bytes,status,ocr_status,ocr_payload,submitted_by,created_at,updated_at) VALUES(:id,:request,:merchant,:key,:name,:type,:size,'UPLOADED',:ocrStatus,CAST(:payload AS jsonb),:owner,:now,:now)")
+                .param("id",id).param("request",requestId).param("merchant",merchantId).param("key",stored.storageKey()).param("name",stored.originalFilename()).param("type",stored.contentType()).param("size",stored.sizeBytes()).param("ocrStatus",ocrStatus).param("payload",mapper.writeValueAsString(extracted)).param("owner",ownerId).param("now",now).update();
+            jdbc.sql("UPDATE merchant.merchant_document_requests SET status='SUBMITTED',updated_at=:now WHERE id=:id").param("now",now).param("id",requestId).update();
+            return new DocumentVerificationDtos.DocumentView(id,requestId,merchantId,stored.originalFilename(),stored.contentType(),stored.sizeBytes(),"UPLOADED",ocrStatus,extracted,now);
+        } catch(IOException e) { throw new IllegalStateException("Unable to store document",e); }
+    }
+
+    @Override
+    public List<DocumentVerificationDtos.DocumentView> adminDocuments(UUID merchantId) {
+        return jdbc.sql("SELECT id,request_id,merchant_id,original_filename,content_type,size_bytes,status,ocr_status,ocr_payload,created_at FROM merchant.merchant_documents WHERE merchant_id=:merchant ORDER BY created_at DESC")
+            .param("merchant",merchantId).query((rs,n)->new DocumentVerificationDtos.DocumentView(rs.getObject("id",UUID.class),rs.getObject("request_id",UUID.class),rs.getObject("merchant_id",UUID.class),rs.getString("original_filename"),rs.getString("content_type"),rs.getLong("size_bytes"),rs.getString("status"),rs.getString("ocr_status"),rs.getString("ocr_payload"),rs.getTimestamp("created_at").toInstant())).list();
+    }
+
+    @Override
+    public DocumentVerificationDtos.DocumentView review(UUID adminId, UUID documentId, DocumentVerificationDtos.ReviewDocumentRequest request) {
+        String decision=request.decision().trim().toUpperCase();
+        if(!List.of("VERIFIED","REJECTED","REUPLOAD_REQUIRED").contains(decision)) throw new IllegalArgumentException("Invalid review decision");
+        var document=jdbc.sql("SELECT id,request_id,merchant_id,status,ocr_status,original_filename,content_type,size_bytes,ocr_payload,created_at FROM merchant.merchant_documents WHERE id=:id")
+            .param("id",documentId).query((rs,n)->new DocumentVerificationDtos.DocumentView(rs.getObject("id",UUID.class),rs.getObject("request_id",UUID.class),rs.getObject("merchant_id",UUID.class),rs.getString("original_filename"),rs.getString("content_type"),rs.getLong("size_bytes"),rs.getString("status"),rs.getString("ocr_status"),rs.getString("ocr_payload"),rs.getTimestamp("created_at").toInstant())).optional().orElseThrow();
+        Instant now=Instant.now();
+        jdbc.sql("INSERT INTO merchant.merchant_document_reviews(id,document_id,reviewed_by,decision,reason,created_at) VALUES(:id,:doc,:admin,:decision,:reason,:now)").param("id",UUID.randomUUID()).param("doc",documentId).param("admin",adminId).param("decision",decision).param("reason",request.reason(),Types.VARCHAR).param("now",now).update();
+        jdbc.sql("UPDATE merchant.merchant_documents SET status=:status,updated_at=:now WHERE id=:id").param("status",decision).param("now",now).param("id",documentId).update();
+        jdbc.sql("UPDATE merchant.merchant_document_requests SET status=:status,updated_at=:now WHERE id=:id").param("status",decision.equals("REUPLOAD_REQUIRED")?"REUPLOAD_REQUIRED":decision).param("now",now).param("id",document.requestId()).update();
+        return new DocumentVerificationDtos.DocumentView(document.id(),document.requestId(),document.merchantId(),document.originalFilename(),document.contentType(),document.sizeBytes(),decision,document.ocrStatus(),document.ocrPayload(),document.createdAt());
+    }
+
+    private UUID merchantForOwner(UUID ownerId) {
+        return jdbc.sql("SELECT id FROM merchant.merchants WHERE owner_user_id=:owner").param("owner",ownerId).query(UUID.class).optional().orElseThrow();
+    }
+    private record RequestInfo(UUID merchantId,String status,String documentType) {}
+}
