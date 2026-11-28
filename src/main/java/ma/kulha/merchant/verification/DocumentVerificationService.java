@@ -31,7 +31,7 @@ public class DocumentVerificationService {
         String type = detectContentType(bytes);
         if (type == null) throw new IllegalArgumentException("Only valid JPEG, PNG and PDF files are accepted");
         String suppliedName = file.getOriginalFilename() == null ? "document" : file.getOriginalFilename();
-        String filename = Path.of(suppliedName.replace('\\\\', '/')).getFileName().toString()
+        String filename = Path.of(suppliedName.replace((char) 92, '/')).getFileName().toString()
                 .replaceAll("[\\\\p{Cntrl}]", "");
         if (filename.isBlank()) filename = "document";
         if (filename.length() > 255) filename = filename.substring(filename.length() - 255);
