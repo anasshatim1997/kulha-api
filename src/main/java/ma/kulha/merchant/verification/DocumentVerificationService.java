@@ -36,7 +36,7 @@ public class DocumentVerificationService {
         if (encryptionKeyBase64 == null || encryptionKeyBase64.isBlank()) {
             this.encryptionKey = null;
         } else {
-            byte[] key = Base64.getDecoder().decode(encryptionKeyBase64);
+            byte[] key = Base64.getDecoder().decode(encryptionKeyBase64.trim());
             if (key.length != 32) throw new IllegalArgumentException("Document encryption key must decode to exactly 32 bytes");
             this.encryptionKey = new SecretKeySpec(key, "AES");
         }
