@@ -40,10 +40,10 @@ class AdminSupportMigrationIntegrationTest {
             .withPassword("test-password");
 
     @Test
-    void freshDatabaseMigratesThroughV28AndRetainsOnlyAdminOwnedSupportForeignKey() {
+    void freshDatabaseMigratesThroughV29AndRetainsOnlyAdminOwnedSupportForeignKey() {
         flyway().migrate();
 
-        assertEquals(28, currentVersion());
+        assertEquals(29, currentVersion());
         assertSupportForeignKeyBoundary();
         assertTrue(tableExists("reservation", "idempotency_keys"));
         assertTrue(markerExists());
