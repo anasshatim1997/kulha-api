@@ -24,6 +24,6 @@ Merchants can list their own requests and submit documents only against requests
 
 ## OCR and malware scanning
 
-The OCR interface currently uses the disabled provider and reports `NOT_CONFIGURED`. Admins must manually review the original document until a production OCR provider is configured. Do not treat OCR output as a verification decision.
+A Tesseract OCR provider is included for JPEG, PNG and the first two pages of PDF files. It recognizes Arabic and French by default and returns extracted text for manual admin review. It is disabled by default. To enable it, install Tesseract with the `ara` and `fra` language packs and Poppler utilities (`pdftoppm`) in the API runtime, then set `KULHA_DOCUMENT_OCR_ENABLED=true`. Configure the executable paths and language packs with `KULHA_TESSERACT_COMMAND`, `KULHA_PDF_TO_IMAGE_COMMAND` and `KULHA_OCR_LANGUAGES`. If the binaries or language data are unavailable, the provider reports `FAILED` and the document remains available for manual review. Do not treat OCR output as a verification decision.
 
 A malware-scanning integration is not included in this change. Before accepting untrusted documents in production, connect an antivirus or content-disarm-and-reconstruction scanner and make successful scanning a prerequisite for OCR and admin access. Keep the service behind authenticated endpoints and enforce the same retention policy as the merchant verification process.
