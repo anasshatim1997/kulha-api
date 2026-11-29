@@ -105,8 +105,8 @@ public class RegistrationService {
     }
 
     /**
-     * Sends a new verification email if the account exists and is not verified. Reveals nothing.
-     * At most 3 emails per hour per address; beyond that the request is silently ignored.
+     * Sends a new verification email if the account exists and is not verified. Account existence is never revealed.
+     * At most 3 requests per hour per address; the same limit response applies to known and unknown addresses.
      */
     public boolean resendVerification(String email) {
         String normalized = User.normalizeEmail(email);
