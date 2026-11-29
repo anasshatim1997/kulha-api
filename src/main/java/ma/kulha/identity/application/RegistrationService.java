@@ -84,7 +84,7 @@ public class RegistrationService {
             log.info("Registration ignored: the email is already registered");
             return;
         }
-        sendVerificationEmail(user.email(), rawToken);
+        sendVerificationEmail(user.email(), rawToken, command.merchantIntent());
     }
 
     /**
@@ -122,7 +122,7 @@ public class RegistrationService {
                         tokens.invalidateUnused(user.id(), EmailTokenType.VERIFY, now);
                         return issueVerificationToken(user.id(), now);
                     });
-                    sendVerificationEmail(user.email(), rawToken);
+                    sendVerificationEmail(user.email(), rawToken, false);
                 });
     }
 
@@ -142,8 +142,8 @@ public class RegistrationService {
         return rawToken;
     }
 
-    private void sendVerificationEmail(String email, String rawToken) {
-        String link = webBaseUrl + "/verify-email#token=" + rawToken;
+    private void sendVerificationEmail(String email, String rawToken, boolean merchantIntent) {
+        String link = webBaseUrl + "/verify-email#token=" + rawToken + (merchantIntent ? "&intent=merchant" : "");
         notifications.sendEmail(email, TemplateKey.VERIFY_EMAIL, Map.of("link", link));
     }
 }
