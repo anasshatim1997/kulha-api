@@ -16,7 +16,6 @@ public interface RefreshTokenRepository {
      */
     Optional<RefreshTokenRecord> consume(String tokenHash, Instant now);
 
-    /** Finds a token rotated recently so concurrent requests can recover from the same rotation. */
     Optional<RefreshTokenRecord> findRecentlyReplaced(String tokenHash, Instant since, Instant now);
 
     /** The family of a token in any state (used or not), to detect reuse. */
