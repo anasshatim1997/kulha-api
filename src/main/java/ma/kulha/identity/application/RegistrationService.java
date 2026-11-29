@@ -108,11 +108,11 @@ public class RegistrationService {
      * Sends a new verification email if the account exists and is not verified. Reveals nothing.
      * At most 3 emails per hour per address; beyond that the request is silently ignored.
      */
-    public void resendVerification(String email) {
+    public boolean resendVerification(String email) {
         String normalized = User.normalizeEmail(email);
         if (!rateLimiter.tryAcquire("resend:acct:" + OpaqueTokens.hash(normalized), 3, Duration.ofHours(1)).allowed()) {
             log.warn("Verification email skipped: too many requests for one account");
-            return;
+            return false;
         }
         users.findByEmail(normalized)
                 .filter(user -> !user.isEmailVerified() && user.status() == UserStatus.ACTIVE)
@@ -124,6 +124,7 @@ public class RegistrationService {
                     });
                     sendVerificationEmail(user.email(), rawToken, false);
                 });
+        return true;
     }
 
     private static boolean isUniqueConstraintViolation(Throwable failure) {
