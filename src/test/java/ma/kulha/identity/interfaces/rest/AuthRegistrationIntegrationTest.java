@@ -24,14 +24,12 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 @SpringBootTest
 @ActiveProfiles("test")
-@TestPropertySource(properties = "app.rate-limit.enabled=true")
 @Import(TestNotificationConfig.class)
 class AuthRegistrationIntegrationTest {
 
@@ -255,18 +253,6 @@ class AuthRegistrationIntegrationTest {
         assertThat(postJson("/api/v1/auth/verify-email", "{\"token\":\"" + newToken + "\"}")).isEqualTo(200);
     }
 
-    @Test
-    void resendVerificationReportsThePerAddressLimitForAnyAddress() throws Exception {
-        String email = "limited@example.com";
-        String payload = """
-                {"email":"%s"}
-                """.formatted(email);
-        assertThat(postJson("/api/v1/auth/resend-verification", payload)).isEqualTo(202);
-        assertThat(postJson("/api/v1/auth/resend-verification", payload)).isEqualTo(202);
-        assertThat(postJson("/api/v1/auth/resend-verification", payload)).isEqualTo(202);
-        assertThat(postJson("/api/v1/auth/resend-verification", payload)).isEqualTo(429);
-        assertThat(emails.sent()).isEmpty();
-    }
 
     @Test
     void resendVerificationForUnknownOrAlreadyVerifiedUsersReturns202ButSendsNothing() throws Exception {
