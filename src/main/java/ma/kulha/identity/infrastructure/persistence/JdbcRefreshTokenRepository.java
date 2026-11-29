@@ -55,6 +55,26 @@ class JdbcRefreshTokenRepository implements RefreshTokenRepository {
     }
 
     @Override
+    public Optional<RefreshTokenRecord> findRecentlyReplaced(String tokenHash, Instant since, Instant now) {
+        return jdbc.sql("""
+                SELECT id, user_id, family_id
+                FROM identity.refresh_tokens
+                WHERE token_hash = :tokenHash
+                  AND replaced_by IS NOT NULL
+                  AND revoked_at >= :since
+                  AND expires_at > :now
+                """)
+                .param("tokenHash", tokenHash)
+                .param("since", toDb(since), Types.TIMESTAMP_WITH_TIMEZONE)
+                .param("now", toDb(now), Types.TIMESTAMP_WITH_TIMEZONE)
+                .query((rs, rowNum) -> new RefreshTokenRecord(
+                        rs.getObject("id", UUID.class),
+                        rs.getObject("user_id", UUID.class),
+                        rs.getObject("family_id", UUID.class)))
+                .optional();
+    }
+
+    @Override
     public Optional<UUID> findFamilyByHash(String tokenHash) {
         return jdbc.sql("SELECT family_id FROM identity.refresh_tokens WHERE token_hash = :tokenHash")
                 .param("tokenHash", tokenHash)
