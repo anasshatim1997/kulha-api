@@ -66,7 +66,7 @@ public class AuthController {
         return ResponseEntity.ok(TokenResponse.from(session.get()));
     }
 
-    /** Always 202, whether or not the account exists. */
+    /** Account existence is not revealed; the per-address rate limit may return 429. */
     @PostMapping("/resend-verification")
     ResponseEntity<Void> resendVerification(@Valid @RequestBody ResendVerificationRequest request) {
         if (!registration.resendVerification(request.email())) {
