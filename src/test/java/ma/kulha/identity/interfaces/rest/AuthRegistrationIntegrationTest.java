@@ -254,6 +254,16 @@ class AuthRegistrationIntegrationTest {
     }
 
     @Test
+    void resendVerificationReportsThePerAddressLimitForAnyAddress() throws Exception {
+        String email = "limited@example.com";
+        assertThat(postJson("/api/v1/auth/resend-verification", "{\\"email\\":\\"" + email + "\\"}")).isEqualTo(202);
+        assertThat(postJson("/api/v1/auth/resend-verification", "{\\"email\\":\\"" + email + "\\"}")).isEqualTo(202);
+        assertThat(postJson("/api/v1/auth/resend-verification", "{\\"email\\":\\"" + email + "\\"}")).isEqualTo(202);
+        assertThat(postJson("/api/v1/auth/resend-verification", "{\\"email\\":\\"" + email + "\\"}")).isEqualTo(429);
+        assertThat(emails.sent()).isEmpty();
+    }
+
+    @Test
     void resendVerificationForUnknownOrAlreadyVerifiedUsersReturns202ButSendsNothing() throws Exception {
         assertThat(postJson("/api/v1/auth/resend-verification", "{\"email\":\"nobody@example.com\"}")).isEqualTo(202);
 
