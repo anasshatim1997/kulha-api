@@ -47,7 +47,7 @@ public class AuthController {
     @PostMapping("/register")
     ResponseEntity<Void> register(@Valid @RequestBody RegisterRequest request) {
         registration.register(new RegisterCommand(
-                request.email(), request.password(), request.fullName(), request.phone()));
+                request.email(), request.password(), request.fullName(), request.phone(), "MERCHANT".equals(request.accountType())));
         return ResponseEntity.accepted().build();
     }
 
