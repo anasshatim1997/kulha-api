@@ -69,7 +69,9 @@ public class AuthController {
     /** Always 202, whether or not the account exists. */
     @PostMapping("/resend-verification")
     ResponseEntity<Void> resendVerification(@Valid @RequestBody ResendVerificationRequest request) {
-        registration.resendVerification(request.email());
+        if (!registration.resendVerification(request.email())) {
+            return ResponseEntity.status(429).build();
+        }
         return ResponseEntity.accepted().build();
     }
 
