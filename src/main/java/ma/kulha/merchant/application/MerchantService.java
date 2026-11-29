@@ -136,7 +136,10 @@ public class MerchantService {
             roleChange.accept(next.ownerUserId());
             audit.append(adminId, auditAction, "MERCHANT", merchantId.toString(), next.decisionReason(), "SUCCESS");
             if (next.status() == MerchantStatus.SUSPENDED) events.publishEvent(new MerchantSuspended(next.id()));
-            if (next.status() == MerchantStatus.APPROVED) events.publishEvent(new MerchantProfileUpdated(next.id()));
+            if (next.status() == MerchantStatus.APPROVED) {
+                events.publishEvent(new MerchantProfileUpdated(next.id()));
+                events.publishEvent(new MerchantApproved(next.ownerUserId(), next.id()));
+            }
             return next;
         });
 
