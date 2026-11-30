@@ -39,12 +39,26 @@ public class JdbcDocumentVerificationApi implements DocumentVerificationApi {
     @Transactional
     public DocumentVerificationDtos.DocumentRequestView request(UUID adminId, UUID merchantId, DocumentVerificationDtos.RequestDocumentRequest request) {
         if (jdbc.sql("SELECT id FROM merchant.merchants WHERE id=:id").param("id", merchantId).query(UUID.class).optional().isEmpty()) throw new IllegalArgumentException("Merchant not found");
+        var existing = jdbc.sql("SELECT id,merchant_id,document_type,description,due_at,status,created_at FROM merchant.merchant_document_requests WHERE merchant_id=:merchant AND document_type=:type AND status IN ('REQUESTED','SUBMITTED','VERIFIED','REUPLOAD_REQUIRED') ORDER BY created_at DESC LIMIT 1")
+            .param("merchant", merchantId).param("type", request.documentType())
+            .query((rs,n)->new DocumentVerificationDtos.DocumentRequestView(rs.getObject("id",UUID.class),rs.getObject("merchant_id",UUID.class),rs.getString("document_type"),rs.getString("description"),rs.getTimestamp("due_at")==null?null:rs.getTimestamp("due_at").toInstant(),rs.getString("status"),rs.getTimestamp("created_at").toInstant()))
+            .optional();
+        if (existing.isPresent()) return existing.get();
         UUID id = UUID.randomUUID();
         Instant now = Instant.now();
         jdbc.sql("INSERT INTO merchant.merchant_document_requests(id,merchant_id,document_type,description,due_at,status,requested_by,created_at,updated_at) VALUES(:id,:merchant,:type,:description,:due,'REQUESTED',:admin,:now,:now)")
             .param("id",id).param("merchant",merchantId).param("type",request.documentType()).param("description",request.description()).param("due",toDb(request.dueAt()),Types.TIMESTAMP_WITH_TIMEZONE).param("admin",adminId).param("now",toDb(now),Types.TIMESTAMP_WITH_TIMEZONE).update();
         audit.append(adminId, "MERCHANT_DOCUMENT_REQUESTED", "MERCHANT", merchantId.toString(), null, "SUCCESS");
         return new DocumentVerificationDtos.DocumentRequestView(id,merchantId,request.documentType(),request.description(),request.dueAt(),"REQUESTED",now);
+    }
+
+    @Override
+    public List<DocumentVerificationDtos.DocumentRequestView> adminRequests(UUID merchantId) {
+        if (jdbc.sql("SELECT id FROM merchant.merchants WHERE id=:id").param("id", merchantId).query(UUID.class).optional().isEmpty()) throw new IllegalArgumentException("Merchant not found");
+        return jdbc.sql("SELECT id,merchant_id,document_type,description,due_at,status,created_at FROM merchant.merchant_document_requests WHERE merchant_id=:merchant ORDER BY created_at DESC")
+            .param("merchant", merchantId)
+            .query((rs,n)->new DocumentVerificationDtos.DocumentRequestView(rs.getObject("id",UUID.class),rs.getObject("merchant_id",UUID.class),rs.getString("document_type"),rs.getString("description"),rs.getTimestamp("due_at")==null?null:rs.getTimestamp("due_at").toInstant(),rs.getString("status"),rs.getTimestamp("created_at").toInstant()))
+            .list();
     }
 
     @Override
