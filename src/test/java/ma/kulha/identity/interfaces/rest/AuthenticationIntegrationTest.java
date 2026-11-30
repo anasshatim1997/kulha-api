@@ -298,7 +298,7 @@ class AuthenticationIntegrationTest {
     // ---------- refresh and logout ----------
 
     @Test
-    void refreshGivesANewPairAndAReusedOldTokenEndsTheWholeSession() throws Exception {
+    void concurrentRefreshesSurviveTheRotationGraceAndOldReplaysAfterItRevokeTheFamily() throws Exception {
         createUser(EMAIL);
         String first = field(login(EMAIL, PASSWORD), "refreshToken");
 
@@ -307,10 +307,19 @@ class AuthenticationIntegrationTest {
         String second = field(rotated, "refreshToken");
         assertThat(second).isNotEqualTo(first);
 
-        // The old token is reused: refused, and the family is revoked.
+        MockHttpServletResponse overlapping = refresh(first);
+        assertThat(overlapping.getStatus()).isEqualTo(200);
+        String recovered = field(overlapping, "refreshToken");
+        assertThat(recovered).isNotEqualTo(second);
+
+        assertThat(refresh(second).getStatus()).isEqualTo(200);
+
+        jdbc.sql("UPDATE identity.refresh_tokens SET revoked_at = now() - interval '1 minute' WHERE token_hash = :hash")
+                .param("hash", OpaqueTokens.hash(first))
+                .update();
+
         assertThat(refresh(first).getStatus()).isEqualTo(401);
-        // So the newer token no longer works either.
-        assertThat(refresh(second).getStatus()).isEqualTo(401);
+        assertThat(refresh(recovered).getStatus()).isEqualTo(401);
     }
 
     @Test

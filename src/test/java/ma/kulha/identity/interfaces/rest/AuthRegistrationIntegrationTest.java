@@ -72,9 +72,13 @@ class AuthRegistrationIntegrationTest {
     }
 
     private int register(String email) throws Exception {
+        return register(email, "CUSTOMER");
+    }
+
+    private int register(String email, String accountType) throws Exception {
         return postJson("/api/v1/auth/register", """
-                {"email":"%s","password":"%s","fullName":"Test User"}
-                """.formatted(email, PASSWORD));
+                {"email":"%s","password":"%s","fullName":"Test User","accountType":"%s"}
+                """.formatted(email, PASSWORD, accountType));
     }
 
     private long userCount() {
@@ -91,7 +95,25 @@ class AuthRegistrationIntegrationTest {
         SentEmail email = emails.sent().getFirst();
         assertThat(email.to()).isEqualTo("alice@example.com");
         assertThat(email.template()).isEqualTo(TemplateKey.VERIFY_EMAIL);
-        assertThat(email.params().get("link")).contains("/verify-email#token=");
+        assertThat(email.params().get("link")).contains("/verify-email#token=").doesNotContain("intent=merchant");
+    }
+
+    @Test
+    void merchantRegistrationCarriesOnlyAUiIntentInTheVerificationLink() throws Exception {
+        assertThat(register("shop@example.com", "MERCHANT")).isEqualTo(202);
+        assertThat(emails.sent()).hasSize(1);
+        assertThat(emails.sent().getFirst().params().get("link")).contains("/verify-email#token=").contains("&intent=merchant");
+        assertThat(users.findByEmail("shop@example.com").orElseThrow().isEmailVerified()).isFalse();
+    }
+
+    @Test
+    void registrationRejectsUnknownAccountType() throws Exception {
+        int status = postJson("/api/v1/auth/register", """
+                {"email":"invalid-type@example.com","password":"%s","fullName":"Test User","accountType":"ADMIN"}
+                """.formatted(PASSWORD));
+        assertThat(status).isEqualTo(400);
+        assertThat(userCount()).isZero();
+        assertThat(emails.sent()).isEmpty();
     }
 
     @Test
@@ -230,6 +252,7 @@ class AuthRegistrationIntegrationTest {
         assertThat(postJson("/api/v1/auth/verify-email", "{\"token\":\"" + oldToken + "\"}")).isEqualTo(400);
         assertThat(postJson("/api/v1/auth/verify-email", "{\"token\":\"" + newToken + "\"}")).isEqualTo(200);
     }
+
 
     @Test
     void resendVerificationForUnknownOrAlreadyVerifiedUsersReturns202ButSendsNothing() throws Exception {
