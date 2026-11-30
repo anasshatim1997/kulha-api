@@ -40,10 +40,11 @@ class AdminSupportMigrationIntegrationTest {
             .withPassword("test-password");
 
     @Test
-    void freshDatabaseMigratesThroughV29AndRetainsOnlyAdminOwnedSupportForeignKey() {
+    void freshDatabaseMigratesThroughV30AndRetainsOnlyAdminOwnedSupportForeignKey() {
         flyway().migrate();
 
-        assertEquals(29, currentVersion());
+        assertEquals(30, currentVersion());
+        assertEquals(1, scalarLong("SELECT COUNT(*) FROM pg_indexes WHERE schemaname='merchant' AND indexname='merchant_document_requests_one_active_type_idx'"));
         assertSupportForeignKeyBoundary();
         assertTrue(tableExists("reservation", "idempotency_keys"));
         assertTrue(markerExists());
