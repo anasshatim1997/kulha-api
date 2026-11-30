@@ -92,7 +92,7 @@ public class JdbcDocumentVerificationApi implements DocumentVerificationApi {
     @Override
     public List<DocumentVerificationDtos.DocumentRequestView> ownRequests(UUID ownerId) {
         UUID merchantId = merchantForOwner(ownerId);
-        return jdbc.sql("SELECT id,merchant_id,document_type,description,due_at,status,created_at FROM merchant.merchant_document_requests WHERE merchant_id=:merchant ORDER BY created_at DESC")
+        return jdbc.sql("SELECT id,merchant_id,document_type,description,due_at,status,created_at FROM (SELECT id,merchant_id,document_type,description,due_at,status,created_at,ROW_NUMBER() OVER (PARTITION BY document_type ORDER BY created_at DESC,id DESC) AS request_rank FROM merchant.merchant_document_requests WHERE merchant_id=:merchant) ranked WHERE request_rank=1 ORDER BY created_at DESC")
             .param("merchant",merchantId).query((rs,n)->new DocumentVerificationDtos.DocumentRequestView(rs.getObject("id",UUID.class),rs.getObject("merchant_id",UUID.class),rs.getString("document_type"),rs.getString("description"),rs.getTimestamp("due_at")==null?null:rs.getTimestamp("due_at").toInstant(),rs.getString("status"),rs.getTimestamp("created_at").toInstant())).list();
     }
 
