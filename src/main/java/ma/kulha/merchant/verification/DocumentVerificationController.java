@@ -27,6 +27,12 @@ public class DocumentVerificationController {
     }
     @GetMapping("/merchants/me/document-requests")
     List<DocumentVerificationDtos.DocumentRequestView> ownRequests(@AuthenticationPrincipal Jwt jwt) { return api.ownRequests(UUID.fromString(jwt.getSubject())); }
+
+    @PostMapping("/merchants/me/document-requests")
+    @ResponseStatus(HttpStatus.CREATED)
+    DocumentVerificationDtos.DocumentRequestView requestOwn(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody DocumentVerificationDtos.RequestDocumentRequest request) {
+        return api.requestOwn(UUID.fromString(jwt.getSubject()), request);
+    }
     @PostMapping(value="/merchants/me/document-requests/{requestId}/documents",consumes="multipart/form-data")
     @ResponseStatus(HttpStatus.CREATED)
     DocumentVerificationDtos.DocumentView upload(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID requestId,@RequestPart("file") MultipartFile file) { return api.upload(UUID.fromString(jwt.getSubject()),requestId,file); }
