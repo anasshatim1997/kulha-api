@@ -36,7 +36,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/v1/notifications/**").authenticated()
                 .requestMatchers(HttpMethod.POST, "/api/v1/merchants/apply").authenticated()
                  .requestMatchers(HttpMethod.GET, "/api/v1/merchants/me").authenticated()
-                .requestMatchers("/api/v1/merchants/me/document-requests", "/api/v1/merchants/me/document-requests/**").hasAnyRole("MERCHANT", "MERCHANT_OWNER")
+                .requestMatchers("/api/v1/merchants/me/document-requests", "/api/v1/merchants/me/document-requests/**").authenticated()
                 .requestMatchers(HttpMethod.PUT, "/api/v1/merchants/me").authenticated()
                 .requestMatchers("/api/v1/merchants/me/staff", "/api/v1/merchants/me/staff/**").hasAnyRole("MERCHANT", "MERCHANT_OWNER")
                 .requestMatchers(HttpMethod.GET, "/api/v1/merchants/me/workspace", "/api/v1/merchants/me/orders").hasAnyRole("MERCHANT", "MERCHANT_OWNER", "MERCHANT_STAFF")
