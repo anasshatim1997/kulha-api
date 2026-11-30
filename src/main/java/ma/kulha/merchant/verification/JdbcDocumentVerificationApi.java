@@ -48,6 +48,24 @@ public class JdbcDocumentVerificationApi implements DocumentVerificationApi {
     }
 
     @Override
+    @Transactional
+    public DocumentVerificationDtos.DocumentRequestView requestOwn(UUID ownerId, DocumentVerificationDtos.RequestDocumentRequest request) {
+        if (!"CNIE".equalsIgnoreCase(request.documentType().trim())) throw new IllegalArgumentException("Merchants can only create the initial CNIE request");
+        UUID merchantId = merchantForOwner(ownerId);
+        var existing = jdbc.sql("SELECT id,merchant_id,document_type,description,due_at,status,created_at FROM merchant.merchant_document_requests WHERE merchant_id=:merchant AND document_type='CNIE' AND status IN ('REQUESTED','SUBMITTED','VERIFIED','REUPLOAD_REQUIRED') ORDER BY created_at DESC LIMIT 1")
+                .param("merchant", merchantId)
+                .query((rs,n)->new DocumentVerificationDtos.DocumentRequestView(rs.getObject("id",UUID.class),rs.getObject("merchant_id",UUID.class),rs.getString("document_type"),rs.getString("description"),rs.getTimestamp("due_at")==null?null:rs.getTimestamp("due_at").toInstant(),rs.getString("status"),rs.getTimestamp("created_at").toInstant()))
+                .optional();
+        if (existing.isPresent()) return existing.get();
+        UUID id = UUID.randomUUID();
+        Instant now = Instant.now();
+        jdbc.sql("INSERT INTO merchant.merchant_document_requests(id,merchant_id,document_type,description,due_at,status,requested_by,created_at,updated_at) VALUES(:id,:merchant,'CNIE',:description,NULL,'REQUESTED',:owner,:now,:now)")
+                .param("id", id).param("merchant", merchantId).param("description", request.description()).param("owner", ownerId).param("now", toDb(now), Types.TIMESTAMP_WITH_TIMEZONE).update();
+        audit.append(ownerId, "MERCHANT_DOCUMENT_REQUESTED", "MERCHANT", merchantId.toString(), null, "SUCCESS");
+        return new DocumentVerificationDtos.DocumentRequestView(id, merchantId, "CNIE", request.description(), null, "REQUESTED", now);
+    }
+
+    @Override
     public List<DocumentVerificationDtos.DocumentRequestView> ownRequests(UUID ownerId) {
         UUID merchantId = merchantForOwner(ownerId);
         return jdbc.sql("SELECT id,merchant_id,document_type,description,due_at,status,created_at FROM merchant.merchant_document_requests WHERE merchant_id=:merchant ORDER BY created_at DESC")
