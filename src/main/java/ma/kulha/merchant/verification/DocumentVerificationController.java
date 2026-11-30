@@ -25,6 +25,9 @@ public class DocumentVerificationController {
     DocumentVerificationDtos.DocumentRequestView request(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID merchantId, @Valid @RequestBody DocumentVerificationDtos.RequestDocumentRequest request) {
         return api.request(UUID.fromString(jwt.getSubject()),merchantId,request);
     }
+    @GetMapping("/admin/merchants/{merchantId}/document-requests")
+    List<DocumentVerificationDtos.DocumentRequestView> adminRequests(@PathVariable UUID merchantId) { return api.adminRequests(merchantId); }
+
     @GetMapping("/merchants/me/document-requests")
     List<DocumentVerificationDtos.DocumentRequestView> ownRequests(@AuthenticationPrincipal Jwt jwt) { return api.ownRequests(UUID.fromString(jwt.getSubject())); }
 
