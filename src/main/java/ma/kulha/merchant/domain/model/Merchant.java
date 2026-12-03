@@ -201,6 +201,13 @@ public record Merchant(
         return decided(MerchantStatus.INFO_REQUIRED, requireReason(reason), adminId, now);
     }
 
+    /** Required documents were accepted; an information-requested application can return to review. */
+    public Merchant withDocumentsAccepted(Instant now) {
+        if (status != MerchantStatus.INFO_REQUIRED) return this;
+        return new Merchant(id, ownerUserId, name, businessType, address, city, district, latitude, longitude,
+                phone, openingHours, pickupInstructions, MerchantStatus.PENDING, null, null, null, createdAt, now);
+    }
+
     private Merchant decided(MerchantStatus newStatus, String reason, UUID adminId, Instant now) {
         return new Merchant(id, ownerUserId, name, businessType, address, city, district, latitude, longitude,
                 phone, openingHours, pickupInstructions, newStatus, reason, adminId, now, createdAt, now);

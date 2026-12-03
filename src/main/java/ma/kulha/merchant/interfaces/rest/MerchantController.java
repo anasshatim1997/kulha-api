@@ -4,6 +4,12 @@ import jakarta.validation.Valid;
 
 import java.util.Objects;
 import java.util.UUID;
+import java.nio.charset.StandardCharsets;
+import ma.kulha.merchant.application.MerchantDocumentService;
+import ma.kulha.merchant.interfaces.dto.MerchantDocumentUploadRequest;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import ma.kulha.merchant.application.MerchantService;
 import ma.kulha.merchant.application.MerchantStaffService;
 import ma.kulha.merchant.interfaces.dto.AddMerchantStaffRequest;
@@ -30,10 +36,12 @@ public class MerchantController {
 
     private final MerchantService merchants;
     private final MerchantStaffService staff;
+    private final MerchantDocumentService documents;
 
-    MerchantController(MerchantService merchants, MerchantStaffService staff) {
+    MerchantController(MerchantService merchants, MerchantStaffService staff, MerchantDocumentService documents) {
         this.merchants = merchants;
         this.staff = staff;
+        this.documents = documents;
     }
 
     @PostMapping("/apply")
@@ -48,6 +56,24 @@ public class MerchantController {
         return MerchantResponse.from(merchants.getOwn(UUID.fromString(Objects.requireNonNull(jwt.getSubject()))));
     }
 
+
+    @GetMapping("/me/documents")
+    List<MerchantDocumentService.Requirement> myDocuments(@AuthenticationPrincipal Jwt jwt) {
+        return documents.listOwn(UUID.fromString(Objects.requireNonNull(jwt.getSubject())));
+    }
+
+    @PostMapping("/me/documents/{requirementId}/upload")
+    MerchantDocumentService.Requirement uploadDocument(@AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID requirementId, @Valid @RequestBody MerchantDocumentUploadRequest request) {
+        return documents.uploadOwn(UUID.fromString(Objects.requireNonNull(jwt.getSubject())), requirementId, request);
+    }
+
+    @GetMapping("/me/documents/{requirementId}/file")
+    ResponseEntity<byte[]> myDocumentFile(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID requirementId) {
+        var file = documents.latestFile(
+                merchants.getOwn(UUID.fromString(Objects.requireNonNull(jwt.getSubject()))).id(), requirementId);
+        return fileResponse(file);
+    }
 
     @GetMapping("/me/staff")
     List<MerchantStaffService.StaffMember> staff(@AuthenticationPrincipal Jwt jwt) {
@@ -73,6 +99,16 @@ public class MerchantController {
     ResponseEntity<Void> removeStaff(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID userId) {
         staff.remove(UUID.fromString(Objects.requireNonNull(jwt.getSubject())), userId);
         return ResponseEntity.noContent().build();
+    }
+
+    private static ResponseEntity<byte[]> fileResponse(MerchantDocumentService.DocumentFile file) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.parseMediaType(file.contentType()));
+        headers.setContentDisposition(ContentDisposition.inline()
+                .filename(file.fileName(), StandardCharsets.UTF_8).build());
+        headers.setCacheControl("private, no-store");
+        headers.set("X-Content-Type-Options", "nosniff");
+        return new ResponseEntity<>(file.bytes(), headers, HttpStatus.OK);
     }
 
     @PutMapping("/me")
