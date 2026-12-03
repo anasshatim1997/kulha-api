@@ -24,15 +24,12 @@ import org.springframework.web.server.ResponseStatusException;
 public class MerchantDocumentService {
     public static final int MAX_FILE_BYTES = 10 * 1024 * 1024;
 
+    // CNIE is the only automatic baseline requirement. Additional documents are
+    // explicitly requested by an administrator for each merchant, rather than
+    // being imposed globally on every shop.
     private static final List<DefaultDocument> DEFAULT_DOCUMENTS = List.of(
             new DefaultDocument("CNIE", "Carte nationale d’identité (CNIE)",
-                    "Copie recto-verso nette et en cours de validité. Le nom, la photo et le numéro doivent être lisibles.", true),
-            new DefaultDocument("RC", "Registre de commerce (RC)",
-                    "Transmettez un extrait récent et complet du registre de commerce.", true),
-            new DefaultDocument("ICE", "Identifiant commun de l’entreprise (ICE)",
-                    "Transmettez un document lisible sur lequel le numéro ICE est visible.", true),
-            new DefaultDocument("PATENTE", "Taxe professionnelle (patente)",
-                    "Document facultatif permettant de compléter le dossier du commerce.", false)
+                    "Copie recto-verso nette et en cours de validité. Le nom, la photo et le numéro doivent être lisibles.", true)
     );
 
     private final JdbcClient jdbc;
