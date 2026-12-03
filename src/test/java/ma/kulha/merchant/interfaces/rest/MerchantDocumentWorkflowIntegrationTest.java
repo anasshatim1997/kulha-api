@@ -29,7 +29,7 @@ class MerchantDocumentWorkflowIntegrationTest extends AbstractApiIntegrationTest
 
         MockHttpServletResponse initial = doGet("/api/v1/merchants/me/documents", ownerToken);
         assertThat(initial.getStatus()).isEqualTo(200);
-        assertThat(initial.getContentAsString()).contains("CNIE").doesNotContain("\\\"code\\\":\\\"RC\\\"", "\\\"code\\\":\\\"ICE\\\"", "\\\"code\\\":\\\"PATENTE\\\"");
+        assertThat(initial.getContentAsString()).contains("CNIE").doesNotContain("\"code\":\"RC\"", "\"code\":\"ICE\"", "\"code\":\"PATENTE\"");
 
         String cnieId = requirementId(initial.getContentAsString(), "CNIE");
         byte[] pdf = "%PDF-1.7\\nKULHA document".getBytes(StandardCharsets.US_ASCII);
