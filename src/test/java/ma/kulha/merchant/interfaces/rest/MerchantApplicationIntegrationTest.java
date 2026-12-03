@@ -45,6 +45,7 @@ class MerchantApplicationIntegrationTest extends AbstractApiIntegrationTest {
         MockHttpServletResponse applied = doPost("/api/v1/merchants/apply", initialProfile, ownerToken);
         assertThat(applied.getStatus()).isEqualTo(201);
         String merchantId = field(applied, "id");
+        acceptRequiredMerchantDocuments(merchantId);
 
         String adminToken = tokenFor(createUser("approved-pinned-admin@example.com", true, Role.ADMIN));
         assertThat(doPostEmpty("/api/v1/admin/merchants/" + merchantId + "/approve", adminToken).getStatus())
@@ -144,6 +145,7 @@ class MerchantApplicationIntegrationTest extends AbstractApiIntegrationTest {
     @Test
     void aSuspendedMerchantCannotEditItsProfile() throws Exception {
         String merchantId = applyAs("owner@example.com", "Boulangerie Atlas");
+        acceptRequiredMerchantDocuments(merchantId);
         String adminToken = tokenFor(createUser("admin@example.com", true, Role.ADMIN));
         doPostEmpty("/api/v1/admin/merchants/" + merchantId + "/approve", adminToken);
         doPost("/api/v1/admin/merchants/" + merchantId + "/suspend", "{\"reason\":\"Plaintes\"}", adminToken);

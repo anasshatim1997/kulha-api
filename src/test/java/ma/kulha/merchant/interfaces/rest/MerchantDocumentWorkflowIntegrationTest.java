@@ -60,6 +60,18 @@ class MerchantDocumentWorkflowIntegrationTest extends AbstractApiIntegrationTest
     }
 
     @Test
+    void approvalIsBlockedUntilEveryRequiredDocumentIsAccepted() throws Exception {
+        String merchantId = applyAs("documents-gate-owner@example.com", "Boulangerie Atlas");
+        String adminToken = tokenFor(createUser("documents-gate-admin@example.com", true, Role.ADMIN));
+
+        MockHttpServletResponse response = doPostEmpty(
+                "/api/v1/admin/merchants/" + merchantId + "/approve", adminToken);
+
+        assertThat(response.getStatus()).isEqualTo(409);
+        assertThat(response.getContentAsString()).contains("Every required merchant document must be accepted");
+    }
+
+    @Test
     void adminCanRequestAnotherRequiredDocumentWithInstructionsAndDeadline() throws Exception {
         String merchantId = applyAs("documents-request-owner@example.com", "Cafe Atlas");
         String ownerToken = tokenForEmail("documents-request-owner@example.com");

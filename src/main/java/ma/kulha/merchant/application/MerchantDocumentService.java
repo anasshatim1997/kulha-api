@@ -179,9 +179,16 @@ public class MerchantDocumentService {
         return findRequirementView(merchantId, requirementId);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
+    public void initializeForMerchant(UUID merchantId) {
+        requireMerchant(merchantId);
+        ensureDefaults(merchantId);
+    }
+
+    @Transactional
     public boolean allRequiredAccepted(UUID merchantId) {
         requireMerchant(merchantId);
+        ensureDefaults(merchantId);
         Long outstanding = jdbc.sql("""
                 SELECT count(*) FROM merchant.document_requirements
                 WHERE merchant_id=:merchant AND required=TRUE AND status <> 'ACCEPTED'

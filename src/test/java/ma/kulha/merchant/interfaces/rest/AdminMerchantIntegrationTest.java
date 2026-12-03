@@ -64,6 +64,7 @@ class AdminMerchantIntegrationTest extends AbstractApiIntegrationTest {
     @Test
     void approveMakesTheOwnerAMerchantWritesTheAuditAndSendsTheEmail() throws Exception {
         String merchantId = applyAs("owner@example.com", "Boulangerie Atlas");
+        acceptRequiredMerchantDocuments(merchantId);
         String ownerToken = tokenForEmail("owner@example.com");
         users.findByEmail("admin@example.com");
         User admin;
@@ -121,6 +122,7 @@ class AdminMerchantIntegrationTest extends AbstractApiIntegrationTest {
     @Test
     void decidingTwiceIsRefusedWithConflict() throws Exception {
         String merchantId = applyAs("owner@example.com", "Boulangerie Atlas");
+        acceptRequiredMerchantDocuments(merchantId);
         String adminToken = adminToken();
         assertThat(doPostEmpty(approvePath(merchantId), adminToken).getStatus()).isEqualTo(200);
 
@@ -133,6 +135,7 @@ class AdminMerchantIntegrationTest extends AbstractApiIntegrationTest {
     @Test
     void suspendRemovesTheMerchantRoleAndApprovingAgainRestoresIt() throws Exception {
         String merchantId = applyAs("owner@example.com", "Boulangerie Atlas");
+        acceptRequiredMerchantDocuments(merchantId);
         String ownerToken = tokenForEmail("owner@example.com");
         String adminToken = adminToken();
         doPostEmpty(approvePath(merchantId), adminToken);
@@ -169,6 +172,7 @@ class AdminMerchantIntegrationTest extends AbstractApiIntegrationTest {
     @Test
     void listFiltersByStatusAndShowsTheOwnerEmail() throws Exception {
         String approvedId = applyAs("first@example.com", "Boulangerie Premiere");
+        acceptRequiredMerchantDocuments(approvedId);
         applyAs("second@example.com", "Cafe Seconde");
         String adminToken = adminToken();
         doPostEmpty(approvePath(approvedId), adminToken);

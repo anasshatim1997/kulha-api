@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 import java.time.Instant;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import ma.kulha.identity.domain.model.Role;
@@ -113,6 +114,17 @@ public abstract class AbstractApiIntegrationTest {
         MockHttpServletResponse response = doPost("/api/v1/merchants/apply", profileJson(merchantName), tokenFor(owner));
         assertThat(response.getStatus()).isEqualTo(201);
         return field(response, "id");
+    }
+
+    /** Test-only helper for scenarios whose focus is not document review. */
+    protected void acceptRequiredMerchantDocuments(String merchantId) {
+        jdbc.sql("""
+                UPDATE merchant.document_requirements
+                SET status='ACCEPTED', reviewed_at=now(), updated_at=now()
+                WHERE merchant_id=:merchant AND required=TRUE
+                """)
+                .param("merchant", UUID.fromString(merchantId))
+                .update();
     }
 
     protected long auditCount(String targetId) {

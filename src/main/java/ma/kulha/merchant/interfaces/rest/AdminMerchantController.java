@@ -80,7 +80,7 @@ public class AdminMerchantController {
         String reason = "Document requested: " + request.title().trim();
         if (request.instructions() != null && !request.instructions().isBlank()) reason += ". " + request.instructions().trim();
         if (reason.length() > 500) reason = reason.substring(0, 500);
-        merchants.requestDocumentsIfPending(adminId, id, reason);
+        if (request.required()) merchants.requestDocumentsIfPending(adminId, id, reason);
         return created;
     }
 
@@ -93,7 +93,7 @@ public class AdminMerchantController {
             String reason = "A replacement document is required: " + updated.title();
             if (request.note() != null && !request.note().isBlank()) reason += ". " + request.note().trim();
             if (reason.length() > 500) reason = reason.substring(0, 500);
-            merchants.requestDocumentsIfPending(adminId, id, reason);
+            if (updated.required()) merchants.requestDocumentsIfPending(adminId, id, reason);
         } else if (documents.allRequiredAccepted(id)) {
             merchants.requiredDocumentsAccepted(adminId, id);
         }

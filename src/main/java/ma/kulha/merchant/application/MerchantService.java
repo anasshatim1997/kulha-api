@@ -121,14 +121,16 @@ public class MerchantService {
 
     /** Return an information-requested application to the review queue after every required file is accepted. */
     public void requiredDocumentsAccepted(UUID adminId, UUID merchantId) {
-        Merchant current = merchants.findById(merchantId).orElseThrow(MerchantNotFoundException::new);
-        if (current.status() != MerchantStatus.INFO_REQUIRED) return;
-        Merchant updated = current.withDocumentsAccepted(clock.instant());
-        if (!merchants.updateIfStatus(updated, MerchantStatus.INFO_REQUIRED)) {
-            throw new InvalidMerchantStateException("The merchant was changed meanwhile. Reload and try again.");
-        }
-        audit.append(adminId, "MERCHANT_DOCUMENTS_COMPLETED", "MERCHANT", merchantId.toString(),
-                "All required documents accepted", "SUCCESS");
+        tx.executeWithoutResult(ignored -> {
+            Merchant current = merchants.findById(merchantId).orElseThrow(MerchantNotFoundException::new);
+            if (current.status() != MerchantStatus.INFO_REQUIRED) return;
+            Merchant updated = current.withDocumentsAccepted(clock.instant());
+            if (!merchants.updateIfStatus(updated, MerchantStatus.INFO_REQUIRED)) {
+                throw new InvalidMerchantStateException("The merchant was changed meanwhile. Reload and try again.");
+            }
+            audit.append(adminId, "MERCHANT_DOCUMENTS_COMPLETED", "MERCHANT", merchantId.toString(),
+                    "All required documents accepted", "SUCCESS");
+        });
     }
 
     public AdminMerchantView suspend(UUID adminId, UUID merchantId, String reason) {
