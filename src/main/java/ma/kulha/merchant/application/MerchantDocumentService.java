@@ -24,9 +24,8 @@ import org.springframework.web.server.ResponseStatusException;
 public class MerchantDocumentService {
     public static final int MAX_FILE_BYTES = 10 * 1024 * 1024;
 
-    // CNIE is the only automatic baseline requirement. Additional documents are
-    // explicitly requested by an administrator for each merchant, rather than
-    // being imposed globally on every shop.
+    // Every requirement is explicitly requested by the review team for an individual
+    // merchant. CNIE and other document types are not created automatically.
     private final JdbcClient jdbc;
     private final MerchantRepository merchants;
     private final AuditApi audit;
@@ -292,7 +291,6 @@ public class MerchantDocumentService {
         return time == null ? null : time.toInstant();
     }
 
-    private record DefaultDocument(String code, String title, String instructions, boolean required) { }
     private record RequirementRow(UUID id, String title, String status, boolean required) { }
 
     public record Requirement(
