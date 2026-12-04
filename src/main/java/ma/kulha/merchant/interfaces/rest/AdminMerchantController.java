@@ -7,6 +7,7 @@ import java.util.UUID;
 import java.nio.charset.StandardCharsets;
 import ma.kulha.merchant.application.MerchantDocumentService;
 import ma.kulha.merchant.interfaces.dto.MerchantDocumentRequest;
+import ma.kulha.merchant.interfaces.dto.MerchantDocumentTeamMessageRequest;
 import ma.kulha.merchant.interfaces.dto.MerchantDocumentReviewRequest;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -70,6 +71,13 @@ public class AdminMerchantController {
     @GetMapping("/{id}/documents")
     java.util.List<MerchantDocumentService.Requirement> documents(@PathVariable UUID id) {
         return documents.listForAdmin(id);
+    }
+
+    @PostMapping("/{id}/document-message")
+    MerchantDocumentService.TeamMessage publishDocumentMessage(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
+            @Valid @RequestBody MerchantDocumentTeamMessageRequest request) {
+        UUID adminId = UUID.fromString(Objects.requireNonNull(jwt.getSubject()));
+        return documents.publishTeamMessage(adminId, id, request.message());
     }
 
     @PostMapping("/{id}/documents")
