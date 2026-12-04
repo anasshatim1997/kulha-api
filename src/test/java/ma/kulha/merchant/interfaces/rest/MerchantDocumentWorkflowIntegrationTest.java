@@ -70,9 +70,8 @@ class MerchantDocumentWorkflowIntegrationTest extends AbstractApiIntegrationTest
 
     @Test
     void adminCanPublishASharedMessageVisibleOnlyToThatMerchant() throws Exception {
-        applyAs("documents-message-owner@example.com", "Boulangerie Message");
+        String merchantId = applyAs("documents-message-owner@example.com", "Boulangerie Message");
         String ownerToken = tokenForEmail("documents-message-owner@example.com");
-        String merchantId = merchantIdForEmail("documents-message-owner@example.com");
         String adminToken = tokenFor(createUser("documents-message-admin@example.com", true, Role.ADMIN));
 
         MockHttpServletResponse published = doPost("/api/v1/admin/merchants/" + merchantId + "/document-message",
