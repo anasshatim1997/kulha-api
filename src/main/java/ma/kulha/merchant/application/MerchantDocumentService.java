@@ -27,11 +27,6 @@ public class MerchantDocumentService {
     // CNIE is the only automatic baseline requirement. Additional documents are
     // explicitly requested by an administrator for each merchant, rather than
     // being imposed globally on every shop.
-    private static final List<DefaultDocument> DEFAULT_DOCUMENTS = List.of(
-            new DefaultDocument("CNIE", "Carte nationale d’identité (CNIE)",
-                    "Copie recto-verso nette et en cours de validité. Le nom, la photo et le numéro doivent être lisibles.", true)
-    );
-
     private final JdbcClient jdbc;
     private final MerchantRepository merchants;
     private final AuditApi audit;
@@ -257,18 +252,8 @@ public class MerchantDocumentService {
     }
 
     private void ensureDefaults(UUID merchantId) {
-        for (DefaultDocument document : DEFAULT_DOCUMENTS) {
-            Instant now = clock.instant();
-            jdbc.sql("""
-                    INSERT INTO merchant.document_requirements
-                        (id, merchant_id, code, title, instructions, required, status, requested_at, created_at, updated_at)
-                    VALUES (:id, :merchant, :code, :title, :instructions, :required, 'REQUESTED', :now, :now, :now)
-                    ON CONFLICT (merchant_id, code) DO NOTHING
-                    """)
-                    .param("id", UUID.randomUUID()).param("merchant", merchantId).param("code", document.code())
-                    .param("title", document.title()).param("instructions", document.instructions())
-                    .param("required", document.required()).param("now", dbTime(now)).update();
-        }
+        // Document requests are created only by the KULHA! review team.
+        // An empty list is a real state: no document has been requested.
     }
 
     private Merchant requireMerchant(UUID merchantId) {
