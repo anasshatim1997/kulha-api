@@ -131,6 +131,52 @@ public class MerchantDocumentService {
     }
 
     @Transactional
+    public TeamMessage publishTeamMessage(UUID adminId, UUID merchantId, String message) {
+        requireMerchant(merchantId);
+        String clean = cleanOptional(message);
+        if (clean == null || clean.length() > 2000) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A team message between 1 and 2000 characters is required.");
+        }
+        Instant now = clock.instant();
+        jdbc.sql("""
+                INSERT INTO merchant.document_team_messages
+                    (id, merchant_id, message, author_first_name, created_by, created_at)
+                SELECT :id, :merchant, :message,
+                       COALESCE(NULLIF(split_part(trim(u.full_name), ' ', 1), ''), 'L’équipe KULHA!'),
+                       :admin, :now
+                FROM identity.users u
+                WHERE u.id=:admin
+                ON CONFLICT (merchant_id) DO UPDATE
+                SET message=EXCLUDED.message, author_first_name=EXCLUDED.author_first_name,
+                    created_by=EXCLUDED.created_by, created_at=EXCLUDED.created_at
+                """)
+                .param("id", UUID.randomUUID()).param("merchant", merchantId).param("message", clean)
+                .param("admin", adminId).param("now", dbTime(now)).update();
+        return latestTeamMessage(merchantId).orElseThrow(
+                () -> new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "The team message could not be saved."));
+    }
+
+    @Transactional(readOnly = true)
+    public java.util.Optional<TeamMessage> latestTeamMessageForOwner(UUID ownerId) {
+        Merchant merchant = merchants.findByOwner(ownerId).orElseThrow(MerchantNotFoundException::new);
+        return latestTeamMessage(merchant.id());
+    }
+
+    @Transactional(readOnly = true)
+    public java.util.Optional<TeamMessage> latestTeamMessage(UUID merchantId) {
+        requireMerchant(merchantId);
+        return jdbc.sql("""
+                SELECT message, author_first_name, created_at
+                FROM merchant.document_team_messages
+                WHERE merchant_id=:merchant
+                """)
+                .param("merchant", merchantId)
+                .query((rs, row) -> new TeamMessage(rs.getString("message"), rs.getString("author_first_name"),
+                        instant(rs.getObject("created_at", OffsetDateTime.class))))
+                .optional();
+    }
+
+    @Transactional
     public Requirement review(UUID adminId, UUID merchantId, UUID requirementId, MerchantDocumentReviewRequest request) {
         RequirementRow requirement = findRequirement(merchantId, requirementId);
         Instant now = clock.instant();
@@ -310,4 +356,6 @@ public class MerchantDocumentService {
             Long fileSize) { }
 
     public record DocumentFile(String fileName, String contentType, byte[] bytes) { }
+
+    public record TeamMessage(String message, String authorFirstName, Instant createdAt) { }
 }
