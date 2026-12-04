@@ -62,6 +62,12 @@ public class MerchantController {
         return documents.listOwn(UUID.fromString(Objects.requireNonNull(jwt.getSubject())));
     }
 
+    @GetMapping("/me/document-message")
+    ResponseEntity<MerchantDocumentService.TeamMessage> myDocumentMessage(@AuthenticationPrincipal Jwt jwt) {
+        return documents.latestTeamMessageForOwner(UUID.fromString(Objects.requireNonNull(jwt.getSubject())))
+                .map(ResponseEntity::ok).orElseGet(() -> ResponseEntity.noContent().build());
+    }
+
     @PostMapping("/me/documents/{requirementId}/upload")
     MerchantDocumentService.Requirement uploadDocument(@AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID requirementId, @Valid @RequestBody MerchantDocumentUploadRequest request) {
