@@ -29,9 +29,18 @@ class MerchantDocumentWorkflowIntegrationTest extends AbstractApiIntegrationTest
 
         MockHttpServletResponse initial = doGet("/api/v1/merchants/me/documents", ownerToken);
         assertThat(initial.getStatus()).isEqualTo(200);
-        assertThat(initial.getContentAsString()).contains("CNIE").doesNotContain("\"code\":\"RC\"", "\"code\":\"ICE\"", "\"code\":\"PATENTE\"");
+        assertThat(initial.getContentAsString()).isEqualTo("[]");
 
-        String cnieId = requirementId(initial.getContentAsString(), "CNIE");
+        MockHttpServletResponse cnieRequest = doPost("/api/v1/admin/merchants/" + merchantId + "/documents",
+                """
+                {"title":"Carte nationale d’identité (CNIE)","instructions":"Recto et verso, lisibles et en cours de validité.",
+                 "required":true,"dueAt":null}
+                """, adminToken);
+        assertThat(cnieRequest.getStatus()).isEqualTo(200);
+        String cnieJson = cnieRequest.getContentAsString();
+        int codeStart = cnieJson.indexOf("\"code\":\"") + 8;
+        String cnieCode = cnieJson.substring(codeStart, cnieJson.indexOf('"', codeStart));
+        String cnieId = requirementId(cnieJson, cnieCode);
         byte[] pdf = "%PDF-1.7\\nKULHA document".getBytes(StandardCharsets.US_ASCII);
         String payload = """
                 {"fileName":"cnie.pdf","contentType":"application/pdf","contentBase64":"%s"}
@@ -57,6 +66,23 @@ class MerchantDocumentWorkflowIntegrationTest extends AbstractApiIntegrationTest
         assertThat(file.getStatus()).isEqualTo(200);
         assertThat(file.getContentType()).isEqualTo("application/pdf");
         assertThat(new String(file.getContentAsByteArray(), StandardCharsets.US_ASCII)).startsWith("%PDF-1.7");
+    }
+
+    @Test
+    void adminCanPublishASharedMessageVisibleOnlyToThatMerchant() throws Exception {
+        applyAs("documents-message-owner@example.com", "Boulangerie Message");
+        String ownerToken = tokenForEmail("documents-message-owner@example.com");
+        String merchantId = merchantIdForEmail("documents-message-owner@example.com");
+        String adminToken = tokenFor(createUser("documents-message-admin@example.com", true, Role.ADMIN));
+
+        MockHttpServletResponse published = doPost("/api/v1/admin/merchants/" + merchantId + "/document-message",
+                "{\"message\":\"Merci de transmettre des copies lisibles des documents demandés.\"}", adminToken);
+        assertThat(published.getStatus()).isEqualTo(200);
+        assertThat(published.getContentAsString()).contains("Merci de transmettre", "authorFirstName", "createdAt");
+
+        MockHttpServletResponse visible = doGet("/api/v1/merchants/me/document-message", ownerToken);
+        assertThat(visible.getStatus()).isEqualTo(200);
+        assertThat(visible.getContentAsString()).contains("Merci de transmettre", "authorFirstName", "createdAt");
     }
 
     @Test
