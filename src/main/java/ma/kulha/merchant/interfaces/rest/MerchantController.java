@@ -48,7 +48,6 @@ public class MerchantController {
     ResponseEntity<MerchantResponse> apply(@AuthenticationPrincipal Jwt jwt,
                                            @Valid @RequestBody MerchantProfileRequest request) {
         var merchant = merchants.apply(UUID.fromString(Objects.requireNonNull(jwt.getSubject())), request.toProfile());
-        documents.initializeForMerchant(merchant.id());
         return ResponseEntity.status(HttpStatus.CREATED).body(MerchantResponse.from(merchant));
     }
 
