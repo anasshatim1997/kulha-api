@@ -143,7 +143,7 @@ public class MerchantDocumentService {
                 INSERT INTO merchant.document_team_messages
                     (id, merchant_id, message, author_first_name, created_by, created_at)
                 SELECT :id, :merchant, :message,
-                       COALESCE(NULLIF(split_part(trim(u.full_name), ' ', 1), ''), 'L’équipe KULHA!'),
+                       LEFT(COALESCE(NULLIF(split_part(trim(u.full_name), ' ', 1), ''), 'L’équipe KULHA!'), 80),
                        :admin, :now
                 FROM identity.users u
                 WHERE u.id=:admin
