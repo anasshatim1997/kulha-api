@@ -73,6 +73,11 @@ public class AdminMerchantController {
         return documents.listForAdmin(id);
     }
 
+    @GetMapping("/{id}/document-message")
+    ResponseEntity<MerchantDocumentService.TeamMessage> documentMessage(@PathVariable UUID id) {
+        return documents.latestTeamMessage(id).map(ResponseEntity::ok).orElseGet(() -> ResponseEntity.noContent().build());
+    }
+
     @PostMapping("/{id}/document-message")
     MerchantDocumentService.TeamMessage publishDocumentMessage(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
             @Valid @RequestBody MerchantDocumentTeamMessageRequest request) {
