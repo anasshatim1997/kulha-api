@@ -110,6 +110,7 @@ public class MerchantDocumentService {
         requireMerchant(merchantId);
         String title = request.title().trim();
         String instructions = cleanOptional(request.instructions());
+        jdbc.sql("DELETE FROM merchant.document_team_messages WHERE merchant_id=:merchant").param("merchant", merchantId).update();
         UUID id = UUID.randomUUID();
         String code = "CUSTOM_" + id.toString().substring(0, 8).toUpperCase(Locale.ROOT);
         Instant now = clock.instant();
@@ -152,6 +153,7 @@ public class MerchantDocumentService {
                 """)
                 .param("id", UUID.randomUUID()).param("merchant", merchantId).param("message", clean)
                 .param("admin", adminId).param("now", dbTime(now)).update();
+        audit.append(adminId, "MERCHANT_DOCUMENT_TEAM_MESSAGE_PUBLISHED", "MERCHANT", merchantId.toString(), "Shared document-review message published", "SUCCESS");
         return latestTeamMessage(merchantId).orElseThrow(
                 () -> new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "The team message could not be saved."));
     }
@@ -196,6 +198,7 @@ public class MerchantDocumentService {
             audit.append(adminId, "MERCHANT_DOCUMENT_ACCEPTED", "MERCHANT", merchantId.toString(),
                     requirement.title(), "SUCCESS");
         } else {
+            jdbc.sql("DELETE FROM merchant.document_team_messages WHERE merchant_id=:merchant").param("merchant", merchantId).update();
             String note = cleanOptional(request.note());
             if (note == null) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A replacement instruction is required.");
