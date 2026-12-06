@@ -135,7 +135,7 @@ public class ReservationService {
                 "/reservations/" + confirmed.reference());
         String qrPayload = issuePickupCredential(confirmed, now);
         ReservationResponse response = ReservationResponse.from(confirmed, locale, now, qrPayload);
-        reservationIdempotency.save(customerId, key, requestHash, confirmed.id(), "");
+        reservationIdempotency.save(customerId, key, requestHash, confirmed.id(), "{}");
         return response;
     }
 

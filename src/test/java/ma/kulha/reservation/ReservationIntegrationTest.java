@@ -293,20 +293,15 @@ class ReservationIntegrationTest extends AbstractApiIntegrationTest {
         Fixture fixture = fixture(5, Instant.now().plusSeconds(3600), Instant.now().plusSeconds(7200));
         String token = tokenFor(customer);
         String idempotencyKey = UUID.randomUUID().toString();
-        String requestBody = """
-                {"offerId":"%s","quantity":1,"pickupStart":"%s","pickupEnd":"%s"}
-                """.formatted(fixture.offerId(), fixture.pickupStart(), fixture.pickupEnd());
 
-        MockHttpServletResponse created = doPostWithHeader("/api/v1/reservations", requestBody, token,
-                "Idempotency-Key", idempotencyKey);
+        MockHttpServletResponse created = create(token, fixture, 1, idempotencyKey);
         assertThat(created.getStatus()).isEqualTo(201);
         String originalQr = field(created, "pickupQrPayload");
         String reference = field(created, "reference");
 
         MockHttpServletResponse detail = doGet("/api/v1/reservations/" + reference, token);
         String rotatedQr = field(detail, "pickupQrPayload");
-        MockHttpServletResponse replay = doPostWithHeader("/api/v1/reservations", requestBody, token,
-                "Idempotency-Key", idempotencyKey);
+        MockHttpServletResponse replay = create(token, fixture, 1, idempotencyKey);
         String replayQr = field(replay, "pickupQrPayload");
 
         assertThat(detail.getStatus()).isEqualTo(200);
