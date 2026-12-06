@@ -29,7 +29,7 @@ class DatabaseConnectionRecoveryIntegrationTest extends AbstractApiIntegrationTe
 
             try (Connection terminator = dataSource.getConnection();
                  PreparedStatement terminate = terminator.prepareStatement("SELECT pg_terminate_backend(?)")) {
-                terminate.setLong(1, interruptedBackendPid);
+                terminate.setInt(1, Math.toIntExact(interruptedBackendPid));
                 try (ResultSet terminated = terminate.executeQuery()) {
                     assertThat(terminated.next()).isTrue();
                     assertThat(terminated.getBoolean(1)).isTrue();
