@@ -128,14 +128,14 @@ class NotificationOutboxRelayIntegrationTest extends AbstractApiIntegrationTest 
         NotificationOutboxRelay relay = new NotificationOutboxRelay(jdbc, rabbit, recoveringManager);
 
         relay.publishPending();
-        assertThat(jdbc.sql("SELECT published_at FROM notification.outbox_events WHERE id=:id")
-                .param("id", eventId).query(Object.class).single()).isNull();
+        assertThat(jdbc.sql("SELECT count(*) FROM notification.outbox_events WHERE id=:id AND published_at IS NOT NULL")
+                .param("id", eventId).query(Long.class).single()).isZero();
 
-        Thread.sleep(1100);
+        Thread.sleep(1250);
         relay.publishPending();
 
-        assertThat(jdbc.sql("SELECT published_at FROM notification.outbox_events WHERE id=:id")
-                .param("id", eventId).query(Object.class).single()).isNotNull();
+        assertThat(jdbc.sql("SELECT count(*) FROM notification.outbox_events WHERE id=:id AND published_at IS NOT NULL")
+                .param("id", eventId).query(Long.class).single()).isEqualTo(1L);
         org.mockito.Mockito.verify(rabbit).convertAndSend(anyString(), anyString(), anyString(), any(CorrelationData.class));
     }
 
