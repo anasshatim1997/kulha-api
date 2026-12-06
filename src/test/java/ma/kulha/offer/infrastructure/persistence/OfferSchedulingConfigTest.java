@@ -19,6 +19,7 @@ class OfferSchedulingConfigTest {
 
             assertThat(executor.getCorePoolSize()).isEqualTo(4);
             assertThat(registry.get("kulha.scheduler.pool.size").gauge().value()).isEqualTo(4);
+            assertThat(registry.get("kulha.scheduler.threads").gauge().value()).isZero();
             assertThat(registry.get("kulha.scheduler.active").gauge().value()).isZero();
             assertThat(registry.get("kulha.scheduler.queued").gauge().value()).isZero();
             assertThat(registry.get("kulha.scheduler.completed").functionCounter().count()).isZero();

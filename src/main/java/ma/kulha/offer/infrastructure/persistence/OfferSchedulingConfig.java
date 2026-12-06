@@ -32,7 +32,9 @@ class OfferSchedulingConfig {
                     .register(registry);
             Gauge.builder("kulha.scheduler.queued", executor, value -> value.getQueue().size())
                     .register(registry);
-            Gauge.builder("kulha.scheduler.pool.size", executor, ScheduledThreadPoolExecutor::getPoolSize)
+            Gauge.builder("kulha.scheduler.pool.size", executor, ScheduledThreadPoolExecutor::getCorePoolSize)
+                    .register(registry);
+            Gauge.builder("kulha.scheduler.threads", executor, ScheduledThreadPoolExecutor::getPoolSize)
                     .register(registry);
             FunctionCounter.builder("kulha.scheduler.completed", executor, ScheduledThreadPoolExecutor::getCompletedTaskCount)
                     .register(registry);
