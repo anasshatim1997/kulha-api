@@ -36,7 +36,8 @@ class NotificationOutboxRelay {
 
     @Scheduled(fixedDelayString = "${app.notification.outbox.poll-ms:1000}")
     void publishPending() {
-        if (System.nanoTime() < nextClaimAtNanos) return;
+        long nowNanos = System.nanoTime();
+        if (nextClaimAtNanos != 0 && nowNanos - nextClaimAtNanos < 0) return;
         List<OutboxRow> pending;
         try {
             pending = transactions.execute(status -> claimPending());

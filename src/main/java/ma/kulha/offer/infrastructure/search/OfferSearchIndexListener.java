@@ -83,7 +83,8 @@ class OfferSearchIndexListener {
     @Scheduled(fixedDelayString = "${app.search.elasticsearch.retry-delay-ms:1000}",
             initialDelayString = "${app.search.elasticsearch.initial-delay-ms:1000}")
     void processPending() {
-        if (System.nanoTime() < nextRetryAtNanos) return;
+        long nowNanos = System.nanoTime();
+        if (nextRetryAtNanos != 0 && nowNanos - nextRetryAtNanos < 0) return;
         Map<UUID, Long> pendingBatch = pending.entrySet().stream().limit(BATCH_SIZE)
                 .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (first, second) -> first,
                         java.util.LinkedHashMap::new));

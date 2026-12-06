@@ -1,6 +1,8 @@
 package ma.kulha.offer.infrastructure.search;
 
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -36,6 +38,35 @@ class OfferSearchIndexListenerTest {
         verify(search, times(3)).applyBatch(org.mockito.ArgumentMatchers.eq(List.of()),
                 org.mockito.ArgumentMatchers.anyList());
         verify(offers, times(3)).findByIds(org.mockito.ArgumentMatchers.anyList());
+    }
+
+    @Test
+    void retainsAndRetriesOffersAfterAnElasticsearchTimeout() throws Exception {
+        OfferRepository offers = mock(OfferRepository.class);
+        MerchantPublicApi merchants = mock(MerchantPublicApi.class);
+        ElasticsearchOfferSearch search = mock(ElasticsearchOfferSearch.class);
+        UUID merchantId = UUID.randomUUID();
+        Offer published = Offer.draft(merchantId, "Msemen", "Fresh pastry", OfferCategory.BREAD_PASTRY,
+                500, null, 5, NOW.plusSeconds(3600), NOW.plusSeconds(7200), AllergensStatus.UNKNOWN,
+                List.of(), null, NOW).publish(NOW);
+        MerchantPublicProfile profile = new MerchantPublicProfile(merchantId, "Local bakery", "Address",
+                "Casablanca", "Maarif", null);
+        when(offers.findByIds(List.of(published.id()))).thenReturn(List.of(published));
+        when(merchants.findApprovedPublicProfiles(List.of(merchantId))).thenReturn(List.of(profile));
+        doThrow(new IllegalStateException("simulated Elasticsearch timeout")).doNothing()
+                .when(search).applyBatch(anyList(), anyList());
+        OfferSearchIndexListener listener = new OfferSearchIndexListener(offers, merchants, search,
+                Clock.fixed(NOW, ZoneOffset.UTC), 30, false);
+
+        listener.defer(published.id());
+        listener.processPending();
+        listener.processPending();
+        verify(search, times(1)).applyBatch(anyList(), anyList());
+
+        Thread.sleep(1100);
+        listener.processPending();
+
+        verify(search, times(2)).applyBatch(anyList(), anyList());
     }
 
     private static final Instant NOW = Instant.parse("2026-11-06T12:00:00Z");
