@@ -20,6 +20,7 @@ import ma.kulha.offer.domain.model.AllergensStatus;
 import ma.kulha.offer.domain.model.Offer;
 import ma.kulha.offer.domain.model.OfferCategory;
 import ma.kulha.offer.domain.repository.OfferRepository;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 
 class OfferSearchIndexListenerTest {
@@ -38,6 +39,22 @@ class OfferSearchIndexListenerTest {
         verify(search, times(3)).applyBatch(org.mockito.ArgumentMatchers.eq(List.of()),
                 org.mockito.ArgumentMatchers.anyList());
         verify(offers, times(3)).findByIds(org.mockito.ArgumentMatchers.anyList());
+    }
+
+    @Test
+    void exposesPendingIndexBacklogAndIndexFailureMetrics() {
+        OfferRepository offers = mock(OfferRepository.class);
+        MerchantPublicApi merchants = mock(MerchantPublicApi.class);
+        ElasticsearchOfferSearch search = mock(ElasticsearchOfferSearch.class);
+        SimpleMeterRegistry metrics = new SimpleMeterRegistry();
+        OfferSearchIndexListener listener = new OfferSearchIndexListener(offers, merchants, search,
+                Clock.fixed(NOW, ZoneOffset.UTC), 30, false, metrics);
+        UUID id = UUID.randomUUID();
+        listener.defer(id);
+
+        assertThat(metrics.get("kulha.search.index.pending").gauge().value()).isEqualTo(1);
+        listener.processPending();
+        assertThat(metrics.counter("kulha.search.index.failures").count()).isEqualTo(1);
     }
 
     @Test
