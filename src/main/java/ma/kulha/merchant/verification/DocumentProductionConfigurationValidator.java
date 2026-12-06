@@ -6,7 +6,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 @Component
-@Profile("!local & !dev & !test")
+@Profile("prod | production | (!local & !dev & !test)")
 final class DocumentProductionConfigurationValidator {
     DocumentProductionConfigurationValidator(
             @Value("${kulha.documents.encryption-key-base64:}") String encryptionKeyBase64,
