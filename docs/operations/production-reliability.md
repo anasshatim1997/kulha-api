@@ -18,7 +18,7 @@ Production startup rejects a missing or malformed 32-byte encryption key and rej
 
 ## Database migration lineage
 
-Versions 31 and 32 are the established merchant-document workflow migrations and must remain immutable. Reservation credential indexing and legacy expired-inventory backfill are delivered as V33 and V34 respectively. Never repurpose an applied Flyway version; add a new forward migration instead.
+Versions 31 through 34 are the established merchant-document workflow migrations and must remain immutable. Reservation credential indexing and legacy expired-inventory backfill are delivered as V35 and V36 respectively. Never repurpose an applied Flyway version; add a new forward migration instead.
 
 ## Runtime metrics
 
