@@ -378,6 +378,55 @@ class ReservationIntegrationTest extends AbstractApiIntegrationTest {
     }
 
     @Test
+    void concurrentExpiryAndCustomerCancellationReleaseInventoryOnlyOnce() throws Exception {
+        User customer = createUser("reservation-expiry-cancel-race@example.test", true);
+        Fixture fixture = fixture(5, Instant.now().plusSeconds(3600), Instant.now().plusSeconds(7200));
+        String token = tokenFor(customer);
+        MockHttpServletResponse created = create(token, fixture, 2);
+        String reference = field(created, "reference");
+        UUID reservationId = jdbc.sql("SELECT id FROM reservation.reservations WHERE reference=:ref")
+                .param("ref", reference).query(UUID.class).single();
+        jdbc.sql("UPDATE reservation.reservations SET pickup_end=:end WHERE id=:id")
+                .param("end", db(Instant.now().minusSeconds(5))).param("id", reservationId).update();
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            Future<MockHttpServletResponse> expiry = executor.submit(() -> {
+                ready.countDown();
+                if (!start.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("Race start timed out.");
+                return doGet("/api/v1/reservations?status=all", token);
+            });
+            Future<MockHttpServletResponse> cancellation = executor.submit(() -> {
+                ready.countDown();
+                if (!start.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("Race start timed out.");
+                return mvc.perform(patch("/api/v1/reservations/" + reference + "/cancel")
+                        .header("Authorization", "Bearer " + token)).andReturn().getResponse();
+            });
+
+            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            assertThat(expiry.get(15, TimeUnit.SECONDS).getStatus()).isEqualTo(200);
+            assertThat(List.of(200, 409)).contains(cancellation.get(15, TimeUnit.SECONDS).getStatus());
+        } finally {
+            executor.shutdownNow();
+        }
+
+        assertThat(jdbc.sql("SELECT status FROM reservation.reservations WHERE id=:id")
+                .param("id", reservationId).query(String.class).single()).isIn("EXPIRED", "CANCELLED");
+        assertThat(jdbc.sql("SELECT quantity_reserved FROM offer.offers WHERE id=:id")
+                .param("id", fixture.offerId()).query(Integer.class).single()).isZero();
+        assertThat(jdbc.sql("""
+                SELECT count(*) FROM notification.outbox_events
+                WHERE payload->>'type' IN ('RESERVATION_EXPIRED','RESERVATION_CANCELLED')
+                  AND payload->>'userId'=:userId
+                """).param("userId", customer.id().toString()).query(Long.class).single()).isEqualTo(1L);
+        assertThat(jdbc.sql("SELECT count(*) FROM reservation.pickup_credentials WHERE reservation_id=:id AND used_at IS NULL")
+                .param("id", reservationId).query(Long.class).single()).isZero();
+    }
+
+    @Test
     void collectionAfterPickupWindowExpiresReleasesInventoryAndInvalidatesCredentials() throws Exception {
         User customer = createUser("reservation-collect-expiry@example.test", true);
         Fixture fixture = fixture(5, Instant.now().plusSeconds(3600), Instant.now().plusSeconds(7200));
