@@ -18,7 +18,7 @@ class DatabaseConnectionRecoveryIntegrationTest extends AbstractApiIntegrationTe
     void pooledDatasourceEvictsAnAbortedConnectionAndAcquiresANewOne() throws Exception {
         Connection interrupted = dataSource.getConnection();
         interrupted.abort(Runnable::run);
-        interrupted.close();
+        assertThat(interrupted.isClosed()).isTrue();
 
         try (Connection recovered = dataSource.getConnection();
              Statement statement = recovered.createStatement();

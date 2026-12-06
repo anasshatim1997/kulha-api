@@ -386,8 +386,10 @@ class ReservationIntegrationTest extends AbstractApiIntegrationTest {
         String reference = field(created, "reference");
         UUID reservationId = jdbc.sql("SELECT id FROM reservation.reservations WHERE reference=:ref")
                 .param("ref", reference).query(UUID.class).single();
-        jdbc.sql("UPDATE reservation.reservations SET pickup_end=:end WHERE id=:id")
-                .param("end", db(Instant.now().minusSeconds(5))).param("id", reservationId).update();
+        jdbc.sql("UPDATE reservation.reservations SET pickup_start=:start, pickup_end=:end WHERE id=:id")
+                .param("start", db(Instant.now().minusSeconds(120)))
+                .param("end", db(Instant.now().minusSeconds(5)))
+                .param("id", reservationId).update();
 
         ExecutorService executor = Executors.newFixedThreadPool(2);
         CountDownLatch ready = new CountDownLatch(2);
