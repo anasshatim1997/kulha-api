@@ -40,14 +40,60 @@ class AdminSupportMigrationIntegrationTest {
             .withPassword("test-password");
 
     @Test
-    void freshDatabaseMigratesThroughV31AndRetainsOnlyAdminOwnedSupportForeignKey() {
+    void freshDatabaseMigratesThroughV32AndRetainsOnlyAdminOwnedSupportForeignKey() {
         flyway().migrate();
 
-        assertEquals(31, currentVersion());
+        assertEquals(32, currentVersion());
         assertEquals(1, scalarLong("SELECT COUNT(*) FROM pg_indexes WHERE schemaname='merchant' AND indexname='merchant_document_requests_one_active_type_idx'"));
         assertSupportForeignKeyBoundary();
         assertTrue(tableExists("reservation", "idempotency_keys"));
         assertTrue(markerExists());
+    }
+
+    @Test
+    void upgradeReleasesInventoryAndInvalidatesPickupCredentialsForPreviouslyExpiredReservations() {
+        migrateTo30();
+        UUID offerId = UUID.randomUUID();
+        UUID merchantId = UUID.randomUUID();
+        UUID firstReservation = UUID.randomUUID();
+        UUID secondReservation = UUID.randomUUID();
+        UUID activeReservation = UUID.randomUUID();
+        UUID firstCredential = UUID.randomUUID();
+        UUID secondCredential = UUID.randomUUID();
+
+        execute("""
+                INSERT INTO offer.offers
+                    (id, merchant_id, title, description, category, price_minor, quantity_total,
+                     quantity_reserved, status)
+                VALUES ('%s', '%s', 'Migration offer', 'Inventory backfill fixture',
+                        'OTHER', 500, 10, 5, 'PUBLISHED')
+                """.formatted(offerId, merchantId));
+        insertReservation(firstReservation, offerId, merchantId, 2, "EXPIRED");
+        insertReservation(secondReservation, offerId, merchantId, 1, "EXPIRED");
+        insertReservation(activeReservation, offerId, merchantId, 2, "CONFIRMED");
+        execute("""
+                INSERT INTO reservation.pickup_credentials (id, reservation_id, token_hash, expires_at)
+                VALUES ('%s', '%s', '%s', now() + interval '1 day'),
+                       ('%s', '%s', '%s', now() + interval '1 day')
+                """.formatted(firstCredential, firstReservation, "a".repeat(64),
+                        secondCredential, secondReservation, "b".repeat(64)));
+
+        flyway().migrate();
+
+        assertEquals(32, currentVersion());
+        assertEquals(2, scalarLong("SELECT quantity_reserved FROM offer.offers WHERE id='%s'".formatted(offerId)));
+        assertEquals(2, scalarLong("""
+                SELECT count(*) FROM reservation.pickup_credentials
+                WHERE id IN ('%s','%s') AND used_at IS NOT NULL
+                """.formatted(firstCredential, secondCredential)));
+        assertEquals(1, scalarLong("""
+                SELECT count(*) FROM reservation.reservations
+                WHERE id='%s' AND status='CONFIRMED'
+                """.formatted(activeReservation)));
+
+        flyway().migrate();
+
+        assertEquals(2, scalarLong("SELECT quantity_reserved FROM offer.offers WHERE id='%s'".formatted(offerId)));
     }
 
     @Test
@@ -129,6 +175,28 @@ class AdminSupportMigrationIntegrationTest {
         assertTrue(markerExists());
         assertTrue(tableExists("reservation", "idempotency_keys"));
         assertSupportForeignKeyBoundary();
+    }
+
+    private void insertReservation(UUID id, UUID offerId, UUID merchantId, int quantity, String status) {
+        execute("""
+                INSERT INTO reservation.reservations
+                    (id, reference, customer_id, offer_id, merchant_id, offer_title, offer_category,
+                     merchant_name, merchant_address, merchant_city, pickup_start, pickup_end, pickup_code,
+                     quantity, unit_price_minor, total_price_minor, status)
+                VALUES ('%s', '%s', '%s', '%s', '%s', 'Migration offer', 'OTHER',
+                        'Migration merchant', '1 Main Street', 'Casablanca', now() - interval '1 hour',
+                        now() + interval '1 hour', '123456', %d, 500, %d, '%s')
+                """.formatted(id, "KLH-M-" + id.toString().substring(0, 12), UUID.randomUUID(),
+                        offerId, merchantId, quantity, quantity * 500, status));
+    }
+
+    private void migrateTo30() {
+        Flyway.configure()
+                .dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
+                .locations("classpath:db/migration")
+                .target(MigrationVersion.fromVersion("30"))
+                .load()
+                .migrate();
     }
 
     private void migrateTo26() {
