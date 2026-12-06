@@ -25,6 +25,8 @@ import ma.kulha.reservation.interfaces.dto.ReservationAvailabilityResponse;
 import ma.kulha.reservation.interfaces.dto.ReservationAvailabilityResponse.PickupSlot;
 import ma.kulha.reservation.interfaces.dto.ReservationResponse;
 import ma.kulha.shared.web.PageResponse;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,14 +40,17 @@ public class ReservationService {
     private final ReservationReferenceGenerator references;
     private final NotificationOutbox notificationOutbox;
     private final Clock clock;
+    private final ObjectMapper objectMapper;
     private final int maximumQuantity;
     ReservationService(ReservationRepository reservations, ReservationIdempotencyRepository reservationIdempotency,
             OfferApi offers, MerchantApi merchants,
             ReservationReferenceGenerator references, NotificationOutbox notificationOutbox, Clock clock,
+            ObjectMapper objectMapper,
             @Value("${app.reservation.max-quantity-per-customer:3}") int maximumQuantity) {
         this.reservations = reservations; this.reservationIdempotency = reservationIdempotency;
         this.offers = offers; this.merchants = merchants;
         this.references = references; this.notificationOutbox = notificationOutbox; this.clock = clock;
+        this.objectMapper = objectMapper;
         if (maximumQuantity < 1 || maximumQuantity > 20)
             throw new IllegalArgumentException("app.reservation.max-quantity-per-customer must be 1..20");
         this.maximumQuantity = maximumQuantity;
@@ -92,12 +97,11 @@ public class ReservationService {
                     requestHash.getBytes(StandardCharsets.US_ASCII))) {
                 throw new ReservationConflictException("Idempotency-Key was already used with a different reservation request.");
             }
-            Instant replayNow = clock.instant();
-            Reservation replay = reservations.findByIdForUpdate(previous.get().reservationId())
-                    .orElseThrow(() -> new IllegalStateException("Idempotent reservation record points to a missing reservation."));
-            replay = expireReservation(replay, replayNow, locale);
-            String replayQrPayload = issuePickupCredential(replay, replayNow);
-            return ReservationResponse.from(replay, locale, replayNow, replayQrPayload);
+            try {
+                return objectMapper.readValue(previous.get().responseSnapshot(), ReservationResponse.class);
+            } catch (JacksonException invalidSnapshot) {
+                throw new IllegalStateException("Stored reservation idempotency response cannot be read.", invalidSnapshot);
+            }
         }
         if (request.priceMinor() != null || request.totalPriceMinor() != null)
             throw new InvalidReservationRequestException("Prices are calculated by the server and must not be sent by the client.");
@@ -135,7 +139,7 @@ public class ReservationService {
                 "/reservations/" + confirmed.reference());
         String qrPayload = issuePickupCredential(confirmed, now);
         ReservationResponse response = ReservationResponse.from(confirmed, locale, now, qrPayload);
-        reservationIdempotency.save(customerId, key, requestHash, confirmed.id(), "{}");
+        reservationIdempotency.save(customerId, key, requestHash, confirmed.id(), serializeResponse(response));
         return response;
     }
 
@@ -164,7 +168,11 @@ public class ReservationService {
         if (!owner && !admin && !authorizedMerchant) throw new ReservationNotFoundException();
         reservation = expireReservation(reservation, now, locale);
         String qrPayload = owner ? issuePickupCredential(reservation, now) : null;
-        return ReservationResponse.from(reservation, locale, now, qrPayload);
+        ReservationResponse response = ReservationResponse.from(reservation, locale, now, qrPayload);
+        if (owner && qrPayload != null) {
+            reservationIdempotency.updateResponseSnapshot(reservation.id(), serializeResponse(response));
+        }
+        return response;
     }
     @Transactional
     public PageResponse<ReservationResponse> list(UUID customerId, String status, int page, int size, Locale locale) {
@@ -334,6 +342,15 @@ public class ReservationService {
             case "ar" -> arabic;
             default -> french;
         };
+    }
+
+    private String serializeResponse(ReservationResponse response) {
+        try {
+            return objectMapper.writeValueAsString(response);
+        } catch (JacksonException serializationFailure) {
+            throw new IllegalStateException("Reservation response could not be persisted for idempotent replay.",
+                    serializationFailure);
+        }
     }
 
     private String issuePickupCredential(Reservation reservation, Instant now) {

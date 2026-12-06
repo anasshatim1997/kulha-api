@@ -39,6 +39,18 @@ class JdbcReservationIdempotencyRepository implements ReservationIdempotencyRepo
     }
 
     @Override
+    public void updateResponseSnapshot(UUID reservationId, String responseSnapshot) {
+        jdbc.sql("""
+                UPDATE reservation.idempotency_keys
+                   SET response_snapshot = CAST(:response AS jsonb)
+                 WHERE reservation_id = :reservation
+                """)
+                .param("reservation", reservationId)
+                .param("response", responseSnapshot)
+                .update();
+    }
+
+    @Override
     public void save(UUID customerId, String key, String requestHash, UUID reservationId, String responseSnapshot) {
         jdbc.sql("""
                 INSERT INTO reservation.idempotency_keys
