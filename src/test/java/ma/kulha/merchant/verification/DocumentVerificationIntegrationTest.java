@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 
 import java.io.IOException;
+import jakarta.servlet.ServletException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import ma.kulha.identity.domain.model.User;
@@ -80,12 +81,12 @@ class DocumentVerificationIntegrationTest extends AbstractApiIntegrationTest {
 
         MockMultipartFile file = new MockMultipartFile("file", "identity.pdf", MediaType.APPLICATION_PDF_VALUE,
                 "%PDF-1.7\nKULHA infected test payload\n%%EOF".getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        MockHttpServletResponse uploaded = mvc.perform(multipart(
-                        "/api/v1/merchants/me/document-requests/" + requestId + "/documents")
-                .file(file)
-                .header("Authorization", "Bearer " + token)).andReturn().getResponse();
-
-        assertThat(uploaded.getStatus()).isNotEqualTo(201);
+        ServletException scannerFailure = org.junit.jupiter.api.Assertions.assertThrows(ServletException.class,
+                () -> mvc.perform(multipart(
+                                "/api/v1/merchants/me/document-requests/" + requestId + "/documents")
+                        .file(file)
+                        .header("Authorization", "Bearer " + token)).andReturn());
+        assertThat(scannerFailure).hasRootCauseMessage("Simulated malware detection");
         assertThat(SCANS.get()).isEqualTo(1);
         assertThat(jdbc.sql("SELECT count(*) FROM merchant.merchant_documents WHERE request_id=:id")
                 .param("id", java.util.UUID.fromString(requestId)).query(Long.class).single()).isZero();
