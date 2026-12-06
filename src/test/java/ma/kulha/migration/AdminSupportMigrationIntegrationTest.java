@@ -64,9 +64,9 @@ class AdminSupportMigrationIntegrationTest {
         execute("""
                 INSERT INTO offer.offers
                     (id, merchant_id, title, description, category, price_minor, quantity_total,
-                     quantity_reserved, status)
+                     quantity_reserved, reservation_started_at, status)
                 VALUES ('%s', '%s', 'Migration offer', 'Inventory backfill fixture',
-                        'OTHER', 500, 10, 5, 'PUBLISHED')
+                        'OTHER', 500, 10, 5, now(), 'PUBLISHED')
                 """.formatted(offerId, merchantId));
         insertReservation(firstReservation, offerId, merchantId, 2, "EXPIRED");
         insertReservation(secondReservation, offerId, merchantId, 1, "EXPIRED");

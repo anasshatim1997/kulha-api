@@ -288,7 +288,7 @@ class ReservationIntegrationTest extends AbstractApiIntegrationTest {
     }
 
     @Test
-    void idempotentReservationReplayReturnsFreshPickupCredentialAfterDetailRotation() throws Exception {
+    void idempotentReservationReplayReturnsCurrentPickupCredentialAfterDetailRotation() throws Exception {
         User customer = createUser("reservation-idempotent-qr@example.test", true);
         Fixture fixture = fixture(5, Instant.now().plusSeconds(3600), Instant.now().plusSeconds(7200));
         String token = tokenFor(customer);
@@ -307,13 +307,13 @@ class ReservationIntegrationTest extends AbstractApiIntegrationTest {
         assertThat(detail.getStatus()).isEqualTo(200);
         assertThat(replay.getStatus()).isEqualTo(201);
         assertThat(rotatedQr).isNotEqualTo(originalQr);
-        assertThat(replayQr).isNotEqualTo(rotatedQr);
+        assertThat(replayQr).isEqualTo(rotatedQr);
         UUID reservationId = jdbc.sql("SELECT id FROM reservation.reservations WHERE reference=:ref")
                 .param("ref", reference).query(UUID.class).single();
         assertThat(jdbc.sql("SELECT count(*) FROM reservation.pickup_credentials WHERE reservation_id=:id AND used_at IS NULL")
                 .param("id", reservationId).query(Long.class).single()).isEqualTo(1L);
         assertThat(jdbc.sql("SELECT count(*) FROM reservation.pickup_credentials WHERE reservation_id=:id AND used_at IS NOT NULL")
-                .param("id", reservationId).query(Long.class).single()).isEqualTo(2L);
+                .param("id", reservationId).query(Long.class).single()).isEqualTo(1L);
         assertThat(jdbc.sql("SELECT count(*) FROM reservation.reservations WHERE reference=:ref")
                 .param("ref", reference).query(Long.class).single()).isEqualTo(1L);
     }

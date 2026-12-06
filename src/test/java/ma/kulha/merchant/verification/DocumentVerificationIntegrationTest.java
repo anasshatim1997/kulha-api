@@ -14,11 +14,16 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockMultipartFile;
 
 @Import(DocumentVerificationIntegrationTest.ScannerConfiguration.class)
+@TestPropertySource(properties = {
+        "kulha.documents.encryption-key-base64=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        "kulha.documents.storage-path=target/test-private-documents"
+})
 class DocumentVerificationIntegrationTest extends AbstractApiIntegrationTest {
     private static final AtomicInteger SCANS = new AtomicInteger();
     private static final AtomicBoolean REJECT_NEXT = new AtomicBoolean();
