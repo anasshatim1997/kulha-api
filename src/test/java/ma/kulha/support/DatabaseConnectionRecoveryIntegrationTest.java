@@ -20,11 +20,13 @@ class DatabaseConnectionRecoveryIntegrationTest extends AbstractApiIntegrationTe
     @Test
     void pooledDatasourceEvictsTerminatedPostgresConnectionAndAcquiresANewOne() throws Exception {
         long interruptedBackendPid;
-        try (Connection interrupted = dataSource.getConnection();
-             Statement statement = interrupted.createStatement();
-             ResultSet result = statement.executeQuery("SELECT pg_backend_pid()")) {
-            assertThat(result.next()).isTrue();
-            interruptedBackendPid = result.getLong(1);
+        try (Connection interrupted = dataSource.getConnection()) {
+            try (Statement statement = interrupted.createStatement();
+                 ResultSet result = statement.executeQuery("SELECT pg_backend_pid()")) {
+                assertThat(result.next()).isTrue();
+                interruptedBackendPid = result.getLong(1);
+            }
+
             try (Connection terminator = dataSource.getConnection();
                  PreparedStatement terminate = terminator.prepareStatement("SELECT pg_terminate_backend(?)")) {
                 terminate.setLong(1, interruptedBackendPid);
@@ -33,6 +35,7 @@ class DatabaseConnectionRecoveryIntegrationTest extends AbstractApiIntegrationTe
                     assertThat(terminated.getBoolean(1)).isTrue();
                 }
             }
+
             SQLException connectionLost;
             try (Statement failedStatement = interrupted.createStatement()) {
                 connectionLost = assertThrows(SQLException.class,
