@@ -3,9 +3,15 @@ package ma.kulha.notification.infrastructure.messaging;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import ma.kulha.notification.infrastructure.messaging.NotificationMessagingConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.context.annotation.Profile;
@@ -25,16 +31,52 @@ class NotificationOutboxRelay {
     private final JdbcClient jdbc;
     private final RabbitTemplate rabbit;
     private final TransactionTemplate transactions;
+    private final Counter claimFailures;
+    private final Counter publishedEvents;
+    private final Counter retryScheduled;
+    private final Counter deadLettered;
+    private final AtomicInteger lastClaimBatchSize = new AtomicInteger();
+    private volatile long nextClaimAtNanos;
+    private long claimRetryDelayMillis = 1000;
 
-    NotificationOutboxRelay(JdbcClient jdbc, RabbitTemplate rabbit, PlatformTransactionManager transactionManager) {
+    @Autowired
+    NotificationOutboxRelay(JdbcClient jdbc, RabbitTemplate rabbit, PlatformTransactionManager transactionManager,
+            MeterRegistry meterRegistry) {
         this.jdbc = jdbc;
         this.rabbit = rabbit;
         this.transactions = new TransactionTemplate(transactionManager);
+        this.claimFailures = Counter.builder("kulha.notification.outbox.claim.failures").register(meterRegistry);
+        this.publishedEvents = Counter.builder("kulha.notification.outbox.published").register(meterRegistry);
+        this.retryScheduled = Counter.builder("kulha.notification.outbox.retries").register(meterRegistry);
+        this.deadLettered = Counter.builder("kulha.notification.outbox.dead_lettered").register(meterRegistry);
+        Gauge.builder("kulha.notification.outbox.last_claim_batch", lastClaimBatchSize, AtomicInteger::get)
+                .register(meterRegistry);
+    }
+
+    NotificationOutboxRelay(JdbcClient jdbc, RabbitTemplate rabbit, PlatformTransactionManager transactionManager) {
+        this(jdbc, rabbit, transactionManager, new SimpleMeterRegistry());
     }
 
     @Scheduled(fixedDelayString = "${app.notification.outbox.poll-ms:1000}")
     void publishPending() {
-        List<OutboxRow> pending = transactions.execute(status -> claimPending());
+        long nowNanos = System.nanoTime();
+        if (nextClaimAtNanos != 0 && nowNanos - nextClaimAtNanos < 0) return;
+        List<OutboxRow> pending;
+        try {
+            pending = transactions.execute(status -> claimPending());
+            lastClaimBatchSize.set(pending == null ? 0 : pending.size());
+            claimRetryDelayMillis = 1000;
+            nextClaimAtNanos = 0;
+        } catch (RuntimeException databaseFailure) {
+            claimFailures.increment();
+            lastClaimBatchSize.set(0);
+            long retryInMillis = claimRetryDelayMillis;
+            nextClaimAtNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(retryInMillis);
+            claimRetryDelayMillis = Math.min(claimRetryDelayMillis * 2, 60000);
+            log.error("Notification outbox claim failed; scheduled polling will resume in {} ms", retryInMillis,
+                    databaseFailure);
+            return;
+        }
         if (pending == null || pending.isEmpty()) return;
 
         for (OutboxRow row : pending) {
@@ -48,16 +90,19 @@ class NotificationOutboxRelay {
                     throw new IllegalStateException("RabbitMQ returned an unroutable event");
                 }
                 transactions.executeWithoutResult(status -> markPublished(row.id()));
+                publishedEvents.increment();
             } catch (Exception failure) {
                 int attempts = row.attemptCount() + 1;
                 String message = failure.getClass().getSimpleName();
                 if (attempts >= MAX_ATTEMPTS) {
                     transactions.executeWithoutResult(status -> deadLetter(row.id(), attempts));
+                    deadLettered.increment();
                     log.error("Outbox event {} moved to dead letter after {} attempts ({})",
                             row.id(), attempts, message, failure);
                 } else {
                     long delaySeconds = Math.min(900, 1L << Math.min(attempts, 9));
                     transactions.executeWithoutResult(status -> scheduleRetry(row.id(), attempts, delaySeconds));
+                    retryScheduled.increment();
                     log.warn("Outbox event {} will retry in {} seconds ({})",
                             row.id(), delaySeconds, message, failure);
                 }

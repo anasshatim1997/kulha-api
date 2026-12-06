@@ -7,12 +7,17 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import ma.kulha.support.AbstractApiIntegrationTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 class NotificationOutboxRelayIntegrationTest extends AbstractApiIntegrationTest {
@@ -88,6 +93,72 @@ class NotificationOutboxRelayIntegrationTest extends AbstractApiIntegrationTest 
         assertThat(deadLetter.attemptCount()).isEqualTo(10);
         assertThat(deadLetter.deadLetteredAt()).isNotNull();
         assertThat(deadLetter.payload()).isEqualTo("{}");
+    }
+
+    @Test
+    void recordsPublishedOutboxEventsAndClaimBatchSize() throws Exception {
+        jdbc.sql("DELETE FROM notification.outbox_events").update();
+        UUID eventId = insertOutboxEvent("notification.created", 0);
+        RabbitTemplate rabbit = mock(RabbitTemplate.class);
+        doAnswer(invocation -> {
+            CorrelationData correlation = invocation.getArgument(3);
+            correlation.getFuture().complete(new CorrelationData.Confirm(true, "ack"));
+            return null;
+        }).when(rabbit).convertAndSend(anyString(), anyString(), anyString(), any(CorrelationData.class));
+        SimpleMeterRegistry metrics = new SimpleMeterRegistry();
+        NotificationOutboxRelay relay = new NotificationOutboxRelay(jdbc, rabbit, transactionManager, metrics);
+
+        relay.publishPending();
+
+        assertThat(metrics.counter("kulha.notification.outbox.published").count()).isEqualTo(1);
+        assertThat(metrics.get("kulha.notification.outbox.last_claim_batch").gauge().value()).isEqualTo(1);
+        assertThat(jdbc.sql("SELECT count(*) FROM notification.outbox_events WHERE id=:id AND published_at IS NOT NULL")
+                .param("id", eventId).query(Long.class).single()).isEqualTo(1L);
+    }
+
+    @Test
+    void resumesOutboxPollingAfterTransactionCreationIsTemporarilyUnavailable() throws Exception {
+        jdbc.sql("DELETE FROM notification.outbox_events").update();
+        UUID eventId = insertOutboxEvent("notification.created", 0);
+        RabbitTemplate rabbit = mock(RabbitTemplate.class);
+        doAnswer(invocation -> {
+            CorrelationData correlation = invocation.getArgument(3);
+            correlation.getFuture().complete(new CorrelationData.Confirm(true, "ack"));
+            return null;
+        }).when(rabbit).convertAndSend(anyString(), anyString(), anyString(), any(CorrelationData.class));
+
+        AtomicBoolean unavailable = new AtomicBoolean(true);
+        PlatformTransactionManager recoveringManager = new PlatformTransactionManager() {
+            @Override
+            public TransactionStatus getTransaction(TransactionDefinition definition) {
+                if (unavailable.compareAndSet(true, false)) {
+                    throw new CannotCreateTransactionException("simulated transient PostgreSQL interruption");
+                }
+                return transactionManager.getTransaction(definition);
+            }
+
+            @Override
+            public void commit(TransactionStatus status) {
+                transactionManager.commit(status);
+            }
+
+            @Override
+            public void rollback(TransactionStatus status) {
+                transactionManager.rollback(status);
+            }
+        };
+        NotificationOutboxRelay relay = new NotificationOutboxRelay(jdbc, rabbit, recoveringManager);
+
+        relay.publishPending();
+        assertThat(jdbc.sql("SELECT count(*) FROM notification.outbox_events WHERE id=:id AND published_at IS NOT NULL")
+                .param("id", eventId).query(Long.class).single()).isZero();
+
+        Thread.sleep(1250);
+        relay.publishPending();
+
+        assertThat(jdbc.sql("SELECT count(*) FROM notification.outbox_events WHERE id=:id AND published_at IS NOT NULL")
+                .param("id", eventId).query(Long.class).single()).isEqualTo(1L);
+        org.mockito.Mockito.verify(rabbit).convertAndSend(anyString(), anyString(), anyString(), any(CorrelationData.class));
     }
 
     private UUID insertOutboxEvent(String eventType, int attempts) {
