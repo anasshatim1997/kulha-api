@@ -166,11 +166,11 @@ public class ReservationService {
     public ReservationResponse get(String reference, UUID userId, boolean admin, boolean merchantStaff, Locale locale) {
         Instant now = clock.instant();
         Reservation reservation = reservations.findByReferenceForUpdate(reference).orElseThrow(ReservationNotFoundException::new);
-        reservation = expireReservation(reservation, now, locale);
         boolean owner = reservation.customerId().equals(userId);
         boolean authorizedMerchant = merchantStaff && merchants.resolveActingMerchant(userId)
                 .filter(reservation.merchantId()::equals).isPresent();
         if (!owner && !admin && !authorizedMerchant) throw new ReservationNotFoundException();
+        reservation = expireReservation(reservation, now, locale);
         return ReservationResponse.from(reservation, locale, now);
     }
     @Transactional
