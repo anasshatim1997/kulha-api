@@ -41,7 +41,7 @@ class OfferSearchIndexListener {
     private final long cutoffMinutes;
     private final boolean syncEvents;
     private final ConcurrentHashMap<UUID, Long> pending = new ConcurrentHashMap<>();
-    private volatile long nextRetryAt;
+    private volatile long nextRetryAtNanos;
     private long retryDelayMillis = 1000;
 
     OfferSearchIndexListener(OfferRepository offers, MerchantPublicApi merchants, ElasticsearchOfferSearch search,
@@ -83,8 +83,7 @@ class OfferSearchIndexListener {
     @Scheduled(fixedDelayString = "${app.search.elasticsearch.retry-delay-ms:1000}",
             initialDelayString = "${app.search.elasticsearch.initial-delay-ms:1000}")
     void processPending() {
-        long nowMillis = System.currentTimeMillis();
-        if (nowMillis < nextRetryAt) return;
+        if (System.nanoTime() < nextRetryAtNanos) return;
         Map<UUID, Long> pendingBatch = pending.entrySet().stream().limit(BATCH_SIZE)
                 .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (first, second) -> first,
                         java.util.LinkedHashMap::new));
@@ -117,12 +116,13 @@ class OfferSearchIndexListener {
             search.applyBatch(upserts, deletes);
             pendingBatch.forEach((id, version) -> pending.remove(id, version));
             retryDelayMillis = 1000;
-            nextRetryAt = 0;
+            nextRetryAtNanos = 0;
         } catch (RuntimeException exception) {
-            nextRetryAt = nowMillis + retryDelayMillis;
+            long retryInMillis = retryDelayMillis;
+            nextRetryAtNanos = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(retryInMillis);
             retryDelayMillis = Math.min(retryDelayMillis * 2, 60000);
             log.warn("Elasticsearch offer batch failed; {} IDs remain queued for retry in {} ms",
-                    ids.size(), nextRetryAt - nowMillis, exception);
+                    ids.size(), retryInMillis, exception);
         }
     }
 

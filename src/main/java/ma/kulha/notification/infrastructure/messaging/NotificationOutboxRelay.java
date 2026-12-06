@@ -25,6 +25,8 @@ class NotificationOutboxRelay {
     private final JdbcClient jdbc;
     private final RabbitTemplate rabbit;
     private final TransactionTemplate transactions;
+    private volatile long nextClaimAtNanos;
+    private long claimRetryDelayMillis = 1000;
 
     NotificationOutboxRelay(JdbcClient jdbc, RabbitTemplate rabbit, PlatformTransactionManager transactionManager) {
         this.jdbc = jdbc;
@@ -34,7 +36,20 @@ class NotificationOutboxRelay {
 
     @Scheduled(fixedDelayString = "${app.notification.outbox.poll-ms:1000}")
     void publishPending() {
-        List<OutboxRow> pending = transactions.execute(status -> claimPending());
+        if (System.nanoTime() < nextClaimAtNanos) return;
+        List<OutboxRow> pending;
+        try {
+            pending = transactions.execute(status -> claimPending());
+            claimRetryDelayMillis = 1000;
+            nextClaimAtNanos = 0;
+        } catch (RuntimeException databaseFailure) {
+            long retryInMillis = claimRetryDelayMillis;
+            nextClaimAtNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(retryInMillis);
+            claimRetryDelayMillis = Math.min(claimRetryDelayMillis * 2, 60000);
+            log.error("Notification outbox claim failed; scheduled polling will resume in {} ms", retryInMillis,
+                    databaseFailure);
+            return;
+        }
         if (pending == null || pending.isEmpty()) return;
 
         for (OutboxRow row : pending) {
