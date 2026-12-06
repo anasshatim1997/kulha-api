@@ -16,6 +16,10 @@ The current document format stores a fresh 96-bit AES-GCM nonce followed by the 
 
 Production startup rejects a missing or malformed 32-byte encryption key and rejects a disabled malware scanner. Scanner connection errors, protocol errors, and timeouts fail the upload; they do not fall back to the no-op scanner.
 
+## Database migration lineage
+
+Versions 31 and 32 are the established merchant-document workflow migrations and must remain immutable. Reservation credential indexing and legacy expired-inventory backfill are delivered as V33 and V34 respectively. Never repurpose an applied Flyway version; add a new forward migration instead.
+
 ## Runtime metrics
 
 The API exposes authenticated Actuator health and metrics endpoints. Use the existing HikariCP and JVM meters together with these application meters:
