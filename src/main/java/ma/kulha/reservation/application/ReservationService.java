@@ -171,7 +171,8 @@ public class ReservationService {
                 .filter(reservation.merchantId()::equals).isPresent();
         if (!owner && !admin && !authorizedMerchant) throw new ReservationNotFoundException();
         reservation = expireReservation(reservation, now, locale);
-        return ReservationResponse.from(reservation, locale, now);
+        String qrPayload = owner ? issuePickupCredential(reservation, now) : null;
+        return ReservationResponse.from(reservation, locale, now, qrPayload);
     }
     @Transactional
     public PageResponse<ReservationResponse> list(UUID customerId, String status, int page, int size, Locale locale) {

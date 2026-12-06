@@ -288,7 +288,7 @@ class ReservationIntegrationTest extends AbstractApiIntegrationTest {
     }
 
     @Test
-    void reservationDetailReadsDoNotIssueOrInvalidatePickupCredentials() throws Exception {
+    void reservationDetailRotatesTheSingleActivePickupCredential() throws Exception {
         User customer = createUser("reservation-qr-lifecycle@example.test", true);
         Fixture fixture = fixture(5, Instant.now().plusSeconds(3600), Instant.now().plusSeconds(7200));
         String token = tokenFor(customer);
@@ -300,16 +300,56 @@ class ReservationIntegrationTest extends AbstractApiIntegrationTest {
 
         MockHttpServletResponse firstDetail = doGet("/api/v1/reservations/" + reference, token);
         MockHttpServletResponse secondDetail = doGet("/api/v1/reservations/" + reference, token);
+        String secondQr = field(firstDetail, "pickupQrPayload");
+        String thirdQr = field(secondDetail, "pickupQrPayload");
 
         assertThat(firstDetail.getStatus()).isEqualTo(200);
         assertThat(secondDetail.getStatus()).isEqualTo(200);
-        assertThat(firstDetail.getContentAsString()).contains("\"pickupQrPayload\":null");
-        assertThat(secondDetail.getContentAsString()).contains("\"pickupQrPayload\":null");
-        assertThat(firstQr).startsWith("KULHA1:");
+        assertThat(firstQr).isNotEqualTo(secondQr);
+        assertThat(secondQr).isNotEqualTo(thirdQr);
         assertThat(jdbc.sql("SELECT count(*) FROM reservation.pickup_credentials WHERE reservation_id=:id AND used_at IS NULL")
                 .param("id", reservationId).query(Long.class).single()).isEqualTo(1L);
         assertThat(jdbc.sql("SELECT count(*) FROM reservation.pickup_credentials WHERE reservation_id=:id AND used_at IS NOT NULL")
-                .param("id", reservationId).query(Long.class).single()).isZero();
+                .param("id", reservationId).query(Long.class).single()).isEqualTo(2L);
+    }
+
+    @Test
+    void concurrentReservationDetailReadsLeaveOnlyOneActivePickupCredential() throws Exception {
+        User customer = createUser("reservation-qr-concurrent@example.test", true);
+        Fixture fixture = fixture(5, Instant.now().plusSeconds(3600), Instant.now().plusSeconds(7200));
+        String token = tokenFor(customer);
+        MockHttpServletResponse created = create(token, fixture, 1);
+        String reference = field(created, "reference");
+        UUID reservationId = jdbc.sql("SELECT id FROM reservation.reservations WHERE reference=:ref")
+                .param("ref", reference).query(UUID.class).single();
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            Future<MockHttpServletResponse> first = executor.submit(() -> {
+                ready.countDown();
+                if (!start.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("Credential race start timed out.");
+                return doGet("/api/v1/reservations/" + reference, token);
+            });
+            Future<MockHttpServletResponse> second = executor.submit(() -> {
+                ready.countDown();
+                if (!start.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("Credential race start timed out.");
+                return doGet("/api/v1/reservations/" + reference, token);
+            });
+
+            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            assertThat(first.get(15, TimeUnit.SECONDS).getStatus()).isEqualTo(200);
+            assertThat(second.get(15, TimeUnit.SECONDS).getStatus()).isEqualTo(200);
+        } finally {
+            executor.shutdownNow();
+        }
+
+        assertThat(jdbc.sql("SELECT count(*) FROM reservation.pickup_credentials WHERE reservation_id=:id AND used_at IS NULL")
+                .param("id", reservationId).query(Long.class).single()).isEqualTo(1L);
+        assertThat(jdbc.sql("SELECT count(*) FROM reservation.pickup_credentials WHERE reservation_id=:id AND used_at IS NOT NULL")
+                .param("id", reservationId).query(Long.class).single()).isEqualTo(2L);
     }
 
     @Test
