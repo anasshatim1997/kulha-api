@@ -12,6 +12,7 @@ public interface ReservationRepository {
     Optional<Reservation> findByReference(String reference);
     List<Reservation> findByReferences(Collection<String> references);
     Optional<Reservation> findByReferenceForUpdate(String reference);
+    Optional<Reservation> findByIdForUpdate(UUID id);
     Optional<Reservation> findByPickupCredentialHashForUpdate(String tokenHash, Instant now);
     void insertPickupCredential(UUID reservationId, String tokenHash, Instant expiresAt, Instant createdAt);
     void markPickupCredentialsUsed(UUID reservationId, Instant usedAt);

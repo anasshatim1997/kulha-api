@@ -65,6 +65,10 @@ class JdbcReservationRepository implements ReservationRepository {
         return jdbc.sql(SELECT + " WHERE reference = :reference FOR UPDATE").param("reference", reference)
                 .query(JdbcReservationRepository::map).optional();
     }
+    @Override public Optional<Reservation> findByIdForUpdate(UUID id) {
+        return jdbc.sql(SELECT + " WHERE id = :id FOR UPDATE").param("id", id)
+                .query(JdbcReservationRepository::map).optional();
+    }
     @Override public Optional<Reservation> findByPickupCredentialHashForUpdate(String tokenHash, Instant now) {
         return jdbc.sql("""
                 SELECT r.id, r.reference, r.customer_id, r.offer_id, r.merchant_id, r.offer_title, r.offer_category,

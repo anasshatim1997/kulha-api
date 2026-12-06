@@ -8,8 +8,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.HexFormat;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.ObjectMapper;
 import ma.kulha.merchant.application.MerchantApi;
 import ma.kulha.offer.application.OfferApi;
 import ma.kulha.offer.application.OfferSnapshot;
@@ -35,7 +33,6 @@ public class ReservationService {
     private static final String QR_PREFIX = "KULHA1:";
     private final ReservationRepository reservations;
     private final ReservationIdempotencyRepository reservationIdempotency;
-    private final ObjectMapper objectMapper;
     private final OfferApi offers;
     private final MerchantApi merchants;
     private final ReservationReferenceGenerator references;
@@ -43,11 +40,11 @@ public class ReservationService {
     private final Clock clock;
     private final int maximumQuantity;
     ReservationService(ReservationRepository reservations, ReservationIdempotencyRepository reservationIdempotency,
-            ObjectMapper objectMapper, OfferApi offers, MerchantApi merchants,
+            OfferApi offers, MerchantApi merchants,
             ReservationReferenceGenerator references, NotificationOutbox notificationOutbox, Clock clock,
             @Value("${app.reservation.max-quantity-per-customer:3}") int maximumQuantity) {
         this.reservations = reservations; this.reservationIdempotency = reservationIdempotency;
-        this.objectMapper = objectMapper; this.offers = offers; this.merchants = merchants;
+        this.offers = offers; this.merchants = merchants;
         this.references = references; this.notificationOutbox = notificationOutbox; this.clock = clock;
         if (maximumQuantity < 1 || maximumQuantity > 20)
             throw new IllegalArgumentException("app.reservation.max-quantity-per-customer must be 1..20");
@@ -95,11 +92,12 @@ public class ReservationService {
                     requestHash.getBytes(StandardCharsets.US_ASCII))) {
                 throw new ReservationConflictException("Idempotency-Key was already used with a different reservation request.");
             }
-            try {
-                return objectMapper.readValue(previous.get().responseSnapshot(), ReservationResponse.class);
-            } catch (JacksonException invalidSnapshot) {
-                throw new IllegalStateException("Stored reservation idempotency response cannot be read.", invalidSnapshot);
-            }
+            Instant replayNow = clock.instant();
+            Reservation replay = reservations.findByIdForUpdate(previous.get().reservationId())
+                    .orElseThrow(() -> new IllegalStateException("Idempotent reservation record points to a missing reservation."));
+            replay = expireReservation(replay, replayNow, locale);
+            String replayQrPayload = issuePickupCredential(replay, replayNow);
+            return ReservationResponse.from(replay, locale, replayNow, replayQrPayload);
         }
         if (request.priceMinor() != null || request.totalPriceMinor() != null)
             throw new InvalidReservationRequestException("Prices are calculated by the server and must not be sent by the client.");
@@ -137,13 +135,7 @@ public class ReservationService {
                 "/reservations/" + confirmed.reference());
         String qrPayload = issuePickupCredential(confirmed, now);
         ReservationResponse response = ReservationResponse.from(confirmed, locale, now, qrPayload);
-        try {
-            reservationIdempotency.save(customerId, key, requestHash, confirmed.id(),
-                    objectMapper.writeValueAsString(response));
-        } catch (JacksonException serializationFailure) {
-            throw new IllegalStateException("Reservation response could not be persisted for idempotent replay.",
-                    serializationFailure);
-        }
+        reservationIdempotency.save(customerId, key, requestHash, confirmed.id(), "");
         return response;
     }
 
