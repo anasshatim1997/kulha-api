@@ -51,6 +51,8 @@ class OfferSearchIndexListenerTest {
                 Clock.fixed(NOW, ZoneOffset.UTC), 30, false, metrics);
         UUID id = UUID.randomUUID();
         listener.defer(id);
+        doThrow(new IllegalStateException("simulated Elasticsearch failure"))
+                .when(search).applyBatch(anyList(), anyList());
 
         assertThat(metrics.get("kulha.search.index.pending").gauge().value()).isEqualTo(1);
         listener.processPending();

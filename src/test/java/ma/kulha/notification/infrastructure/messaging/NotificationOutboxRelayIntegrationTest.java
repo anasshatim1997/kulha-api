@@ -96,7 +96,7 @@ class NotificationOutboxRelayIntegrationTest extends AbstractApiIntegrationTest 
     }
 
     @Test
-    void recordsPublishedOutboxEventsAndClaimFailures() throws Exception {
+    void recordsPublishedOutboxEventsAndClaimBatchSize() throws Exception {
         jdbc.sql("DELETE FROM notification.outbox_events").update();
         UUID eventId = insertOutboxEvent("notification.created", 0);
         RabbitTemplate rabbit = mock(RabbitTemplate.class);
@@ -111,7 +111,7 @@ class NotificationOutboxRelayIntegrationTest extends AbstractApiIntegrationTest 
         relay.publishPending();
 
         assertThat(metrics.counter("kulha.notification.outbox.published").count()).isEqualTo(1);
-        assertThat(metrics.get("kulha.notification.outbox.last_claim_batch").gauge().value()).isZero();
+        assertThat(metrics.get("kulha.notification.outbox.last_claim_batch").gauge().value()).isEqualTo(1);
         assertThat(jdbc.sql("SELECT count(*) FROM notification.outbox_events WHERE id=:id AND published_at IS NOT NULL")
                 .param("id", eventId).query(Long.class).single()).isEqualTo(1L);
     }
