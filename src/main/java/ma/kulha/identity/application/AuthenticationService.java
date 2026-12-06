@@ -29,6 +29,7 @@ public class AuthenticationService {
     private final TransactionTemplate tx;
     private final Clock clock;
     private final Duration refreshTtl;
+    private static final Duration REFRESH_ROTATION_GRACE = Duration.ofSeconds(15);
     private final String dummyHash;
 
     AuthenticationService(UserRepository users,
@@ -120,7 +121,20 @@ public class AuthenticationService {
             return pair;
         }
 
-        // Not valid: if the token is known (already used, revoked or expired), end its whole family.
+        RefreshTokenRecord recentlyReplaced = refreshTokens
+                .findRecentlyReplaced(hash, now.minus(REFRESH_ROTATION_GRACE), now)
+                .orElse(null);
+        if (recentlyReplaced != null) {
+            User user = users.findById(recentlyReplaced.userId())
+                    .filter(found -> found.status() == UserStatus.ACTIVE)
+                    .orElse(null);
+            if (user != null) {
+                return tx.execute(status -> issuePair(user, recentlyReplaced.familyId(), null, now));
+            }
+            refreshTokens.revokeFamily(recentlyReplaced.familyId(), now);
+            throw new InvalidRefreshTokenException();
+        }
+
         refreshTokens.findFamilyByHash(hash).ifPresent(family -> refreshTokens.revokeFamily(family, now));
         throw new InvalidRefreshTokenException();
     }

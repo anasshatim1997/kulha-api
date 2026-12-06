@@ -84,7 +84,7 @@ public class RegistrationService {
             log.info("Registration ignored: the email is already registered");
             return;
         }
-        sendVerificationEmail(user.email(), rawToken);
+        sendVerificationEmail(user.email(), rawToken, command.merchantIntent());
     }
 
     /**
@@ -105,14 +105,14 @@ public class RegistrationService {
     }
 
     /**
-     * Sends a new verification email if the account exists and is not verified. Reveals nothing.
-     * At most 3 emails per hour per address; beyond that the request is silently ignored.
+     * Sends a new verification email if the account exists and is not verified. Account existence is never revealed.
+     * At most 3 requests per hour per address; the same limit response applies to known and unknown addresses.
      */
-    public void resendVerification(String email) {
+    public boolean resendVerification(String email) {
         String normalized = User.normalizeEmail(email);
         if (!rateLimiter.tryAcquire("resend:acct:" + OpaqueTokens.hash(normalized), 3, Duration.ofHours(1)).allowed()) {
             log.warn("Verification email skipped: too many requests for one account");
-            return;
+            return false;
         }
         users.findByEmail(normalized)
                 .filter(user -> !user.isEmailVerified() && user.status() == UserStatus.ACTIVE)
@@ -122,8 +122,9 @@ public class RegistrationService {
                         tokens.invalidateUnused(user.id(), EmailTokenType.VERIFY, now);
                         return issueVerificationToken(user.id(), now);
                     });
-                    sendVerificationEmail(user.email(), rawToken);
+                    sendVerificationEmail(user.email(), rawToken, false);
                 });
+        return true;
     }
 
     private static boolean isUniqueConstraintViolation(Throwable failure) {
@@ -142,8 +143,8 @@ public class RegistrationService {
         return rawToken;
     }
 
-    private void sendVerificationEmail(String email, String rawToken) {
-        String link = webBaseUrl + "/verify-email#token=" + rawToken;
+    private void sendVerificationEmail(String email, String rawToken, boolean merchantIntent) {
+        String link = webBaseUrl + "/verify-email#token=" + rawToken + (merchantIntent ? "&intent=merchant" : "");
         notifications.sendEmail(email, TemplateKey.VERIFY_EMAIL, Map.of("link", link));
     }
 }

@@ -1,4 +1,8 @@
 spring:
+  servlet:
+    multipart:
+      max-file-size: ${KULHA_DOCUMENT_MAX_FILE_SIZE:10MB}
+      max-request-size: ${KULHA_DOCUMENT_MAX_REQUEST_SIZE:11MB}
   rabbitmq:
     host: ${RABBITMQ_HOST:localhost}
     port: ${RABBITMQ_PORT:5672}
@@ -96,3 +100,19 @@ app:
       private-key-base64: ${APP_SECURITY_JWT_PRIVATE_KEY_BASE64:}
       public-key-base64: ${APP_SECURITY_JWT_PUBLIC_KEY_BASE64:}
       allow-ephemeral-key: ${APP_SECURITY_JWT_ALLOW_EPHEMERAL_KEY:false}
+
+kulha:
+  documents:
+    storage-path: ${KULHA_DOCUMENT_STORAGE_PATH:./private-documents}
+    max-bytes: ${KULHA_DOCUMENT_MAX_BYTES:10485760}
+    encryption-key-base64: ${KULHA_DOCUMENTS_ENCRYPTION_KEY_BASE64:}
+    ocr:
+      enabled: ${KULHA_DOCUMENT_OCR_ENABLED:false}
+      tesseract-command: ${KULHA_TESSERACT_COMMAND:tesseract}
+      pdf-to-image-command: ${KULHA_PDF_TO_IMAGE_COMMAND:pdftoppm}
+      languages: ${KULHA_OCR_LANGUAGES:ara+fra}
+    scanner:
+      enabled: ${KULHA_DOCUMENT_SCANNER_ENABLED:false}
+      host: ${KULHA_CLAMAV_HOST:localhost}
+      port: ${KULHA_CLAMAV_PORT:3310}
+      timeout-ms: ${KULHA_CLAMAV_TIMEOUT_MS:10000}

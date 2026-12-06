@@ -6,6 +6,7 @@ import java.util.Objects;
 import java.util.UUID;
 import ma.kulha.merchant.application.MerchantService;
 import ma.kulha.merchant.application.MerchantStaffService;
+import ma.kulha.merchant.application.MerchantStatusEventHub;
 import ma.kulha.merchant.interfaces.dto.AddMerchantStaffRequest;
 import ma.kulha.merchant.interfaces.dto.UpdateMerchantStaffRequest;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -14,6 +15,8 @@ import java.util.List;
 import ma.kulha.merchant.interfaces.dto.MerchantProfileRequest;
 import ma.kulha.merchant.interfaces.dto.MerchantResponse;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -30,10 +33,12 @@ public class MerchantController {
 
     private final MerchantService merchants;
     private final MerchantStaffService staff;
+    private final MerchantStatusEventHub statusEvents;
 
-    MerchantController(MerchantService merchants, MerchantStaffService staff) {
+    MerchantController(MerchantService merchants, MerchantStaffService staff, MerchantStatusEventHub statusEvents) {
         this.merchants = merchants;
         this.staff = staff;
+        this.statusEvents = statusEvents;
     }
 
     @PostMapping("/apply")
@@ -48,6 +53,13 @@ public class MerchantController {
         return MerchantResponse.from(merchants.getOwn(UUID.fromString(Objects.requireNonNull(jwt.getSubject()))));
     }
 
+
+    @GetMapping(value = "/me/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    SseEmitter statusEvents(@AuthenticationPrincipal Jwt jwt) {
+        UUID userId = UUID.fromString(Objects.requireNonNull(jwt.getSubject()));
+        var merchant = merchants.getOwn(userId);
+        return statusEvents.subscribe(userId, merchant.id(), merchant.status().name());
+    }
 
     @GetMapping("/me/staff")
     List<MerchantStaffService.StaffMember> staff(@AuthenticationPrincipal Jwt jwt) {

@@ -47,7 +47,7 @@ public class AuthController {
     @PostMapping("/register")
     ResponseEntity<Void> register(@Valid @RequestBody RegisterRequest request) {
         registration.register(new RegisterCommand(
-                request.email(), request.password(), request.fullName(), request.phone()));
+                request.email(), request.password(), request.fullName(), request.phone(), "MERCHANT".equals(request.accountType())));
         return ResponseEntity.accepted().build();
     }
 
@@ -66,10 +66,12 @@ public class AuthController {
         return ResponseEntity.ok(TokenResponse.from(session.get()));
     }
 
-    /** Always 202, whether or not the account exists. */
+    /** Account existence is not revealed; the per-address rate limit may return 429. */
     @PostMapping("/resend-verification")
     ResponseEntity<Void> resendVerification(@Valid @RequestBody ResendVerificationRequest request) {
-        registration.resendVerification(request.email());
+        if (!registration.resendVerification(request.email())) {
+            return ResponseEntity.status(429).build();
+        }
         return ResponseEntity.accepted().build();
     }
 
