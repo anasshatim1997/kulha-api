@@ -137,11 +137,18 @@ class JdbcReservationRepository implements ReservationRepository {
                 .param("customer", customerId).param("now", toDb(now), Types.TIMESTAMP_WITH_TIMEZONE)
                 .query(Long.class).single();
     }
-    @Override public int expireActive(Instant now) {
-        return jdbc.sql("""
-                UPDATE reservation.reservations SET status = 'EXPIRED', updated_at = :now
-                WHERE status IN ('PENDING','CONFIRMED') AND pickup_end <= :now
-                """).param("now", toDb(now), Types.TIMESTAMP_WITH_TIMEZONE).update();
+    @Override public List<Reservation> findExpiredForUpdate(Instant now, int limit) {
+        if (limit < 1 || limit > 500) throw new IllegalArgumentException("Expiry batch size must be between 1 and 500");
+        return jdbc.sql(SELECT + """
+                 WHERE status IN ('PENDING','CONFIRMED') AND pickup_end <= :now
+                 ORDER BY pickup_end, id
+                 LIMIT :limit
+                 FOR UPDATE SKIP LOCKED
+                """)
+                .param("now", toDb(now), Types.TIMESTAMP_WITH_TIMEZONE)
+                .param("limit", limit)
+                .query(JdbcReservationRepository::map)
+                .list();
     }
     private static String filterSql(ReservationFilter filter) {
         return switch (filter) {

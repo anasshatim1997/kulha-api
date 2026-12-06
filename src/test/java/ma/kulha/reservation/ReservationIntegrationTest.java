@@ -287,6 +287,116 @@ class ReservationIntegrationTest extends AbstractApiIntegrationTest {
         }
     }
 
+    @Test
+    void reservationDetailRotatesTheSingleActivePickupCredential() throws Exception {
+        User customer = createUser("reservation-qr-rotation@example.test", true);
+        Fixture fixture = fixture(5, Instant.now().plusSeconds(3600), Instant.now().plusSeconds(7200));
+        String token = tokenFor(customer);
+        MockHttpServletResponse created = create(token, fixture, 1);
+        String reference = field(created, "reference");
+        String firstQr = field(created, "pickupQrPayload");
+        UUID reservationId = jdbc.sql("SELECT id FROM reservation.reservations WHERE reference=:ref")
+                .param("ref", reference).query(UUID.class).single();
+
+        MockHttpServletResponse detail = doGet("/api/v1/reservations/" + reference, token);
+        String secondQr = field(detail, "pickupQrPayload");
+
+        assertThat(detail.getStatus()).isEqualTo(200);
+        assertThat(secondQr).isNotEqualTo(firstQr);
+        assertThat(jdbc.sql("SELECT count(*) FROM reservation.pickup_credentials WHERE reservation_id=:id AND used_at IS NULL")
+                .param("id", reservationId).query(Long.class).single()).isEqualTo(1L);
+        assertThat(jdbc.sql("SELECT count(*) FROM reservation.pickup_credentials WHERE reservation_id=:id AND used_at IS NOT NULL")
+                .param("id", reservationId).query(Long.class).single()).isEqualTo(1L);
+    }
+
+    @Test
+    void detailExpiryReleasesInventoryInvalidatesCredentialsAndEnqueuesOneNotification() throws Exception {
+        User customer = createUser("reservation-detail-expiry@example.test", true);
+        Fixture fixture = fixture(5, Instant.now().plusSeconds(3600), Instant.now().plusSeconds(7200));
+        String token = tokenFor(customer);
+        MockHttpServletResponse created = create(token, fixture, 2);
+        String reference = field(created, "reference");
+        jdbc.sql("UPDATE reservation.reservations SET pickup_end=:end WHERE reference=:ref")
+                .param("end", db(Instant.now().minusSeconds(5))).param("ref", reference).update();
+
+        MockHttpServletResponse detail = doGet("/api/v1/reservations/" + reference, token);
+
+        assertThat(detail.getStatus()).isEqualTo(200);
+        assertThat(detail.getContentAsString()).contains("\"status\":\"EXPIRED\"");
+        assertThat(jdbc.sql("SELECT quantity_reserved FROM offer.offers WHERE id=:id")
+                .param("id", fixture.offerId()).query(Integer.class).single()).isZero();
+        assertThat(jdbc.sql("SELECT count(*) FROM reservation.pickup_credentials c JOIN reservation.reservations r ON r.id=c.reservation_id WHERE r.reference=:ref AND c.used_at IS NOT NULL")
+                .param("ref", reference).query(Long.class).single()).isEqualTo(1L);
+        assertThat(jdbc.sql("SELECT count(*) FROM notification.outbox_events WHERE event_type='notification.created' AND payload->>'type'='RESERVATION_EXPIRED' AND payload->>'userId'=:userId")
+                .param("userId", customer.id().toString()).query(Long.class).single()).isEqualTo(1L);
+    }
+
+    @Test
+    void concurrentBulkExpiryReleasesReservedInventoryOnlyOnce() throws Exception {
+        User customer = createUser("reservation-bulk-expiry@example.test", true);
+        Fixture fixture = fixture(5, Instant.now().plusSeconds(3600), Instant.now().plusSeconds(7200));
+        String token = tokenFor(customer);
+        MockHttpServletResponse created = create(token, fixture, 3);
+        String reference = field(created, "reference");
+        jdbc.sql("UPDATE reservation.reservations SET pickup_end=:end WHERE reference=:ref")
+                .param("end", db(Instant.now().minusSeconds(5))).param("ref", reference).update();
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            Future<MockHttpServletResponse> first = executor.submit(() -> {
+                ready.countDown();
+                if (!start.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("Expiry race start timed out.");
+                return doGet("/api/v1/reservations?status=all", token);
+            });
+            Future<MockHttpServletResponse> second = executor.submit(() -> {
+                ready.countDown();
+                if (!start.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("Expiry race start timed out.");
+                return doGet("/api/v1/reservations?status=all", token);
+            });
+
+            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            assertThat(first.get(15, TimeUnit.SECONDS).getStatus()).isEqualTo(200);
+            assertThat(second.get(15, TimeUnit.SECONDS).getStatus()).isEqualTo(200);
+        } finally {
+            executor.shutdownNow();
+        }
+
+        UUID reservationId = jdbc.sql("SELECT id FROM reservation.reservations WHERE reference=:ref")
+                .param("ref", reference).query(UUID.class).single();
+        assertThat(jdbc.sql("SELECT status FROM reservation.reservations WHERE id=:id")
+                .param("id", reservationId).query(String.class).single()).isEqualTo("EXPIRED");
+        assertThat(jdbc.sql("SELECT quantity_reserved FROM offer.offers WHERE id=:id")
+                .param("id", fixture.offerId()).query(Integer.class).single()).isZero();
+        assertThat(jdbc.sql("SELECT count(*) FROM notification.outbox_events WHERE event_type='notification.created' AND payload->>'type'='RESERVATION_EXPIRED' AND payload->>'userId'=:userId")
+                .param("userId", customer.id().toString()).query(Long.class).single()).isEqualTo(1L);
+    }
+
+    @Test
+    void collectionAfterPickupWindowExpiresReleasesInventoryAndInvalidatesCredentials() throws Exception {
+        User customer = createUser("reservation-collect-expiry@example.test", true);
+        Fixture fixture = fixture(5, Instant.now().plusSeconds(3600), Instant.now().plusSeconds(7200));
+        MockHttpServletResponse created = create(tokenFor(customer), fixture, 2);
+        String reference = field(created, "reference");
+        String pickupCode = field(created, "pickupCode");
+        jdbc.sql("UPDATE reservation.reservations SET pickup_start=:start, pickup_end=:end WHERE reference=:ref")
+                .param("start", db(Instant.now().minusSeconds(120)))
+                .param("end", db(Instant.now().minusSeconds(5))).param("ref", reference).update();
+
+        MockHttpServletResponse response = doPost("/api/v1/reservations/collect",
+                "{\"reference\":\"%s\",\"pickupCode\":\"%s\"}".formatted(reference, pickupCode),
+                tokenFor(fixture.merchantOwner()));
+
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(response.getContentAsString()).contains("\"status\":\"EXPIRED\"");
+        assertThat(jdbc.sql("SELECT quantity_reserved FROM offer.offers WHERE id=:id")
+                .param("id", fixture.offerId()).query(Integer.class).single()).isZero();
+        assertThat(jdbc.sql("SELECT count(*) FROM reservation.pickup_credentials c JOIN reservation.reservations r ON r.id=c.reservation_id WHERE r.reference=:ref AND c.used_at IS NOT NULL")
+                .param("ref", reference).query(Long.class).single()).isEqualTo(1L);
+    }
+
     private MockHttpServletResponse create(String token, Fixture fixture, int quantity) throws Exception {
         return create(token, fixture, quantity, UUID.randomUUID().toString());
     }

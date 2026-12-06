@@ -19,5 +19,5 @@ public interface ReservationRepository {
     boolean updateStatus(Reservation reservation, ReservationStatus expectedStatus);
     List<Reservation> list(UUID customerId, ReservationFilter filter, Instant now, int limit, int offset);
     long count(UUID customerId, ReservationFilter filter, Instant now);
-    int expireActive(Instant now);
+    List<Reservation> findExpiredForUpdate(Instant now, int limit);
 }

@@ -166,14 +166,7 @@ public class ReservationService {
     public ReservationResponse get(String reference, UUID userId, boolean admin, boolean merchantStaff, Locale locale) {
         Instant now = clock.instant();
         Reservation reservation = reservations.findByReferenceForUpdate(reference).orElseThrow(ReservationNotFoundException::new);
-        if ((reservation.status() == ReservationStatus.PENDING || reservation.status() == ReservationStatus.CONFIRMED)
-                && !reservation.pickupEnd().isAfter(now)) {
-            Reservation expired = reservation.expire(now);
-            if (expired.status() != reservation.status()) {
-                reservations.updateStatus(expired, reservation.status());
-                reservation = expired;
-            }
-        }
+        reservation = expireReservation(reservation, now, locale);
         boolean owner = reservation.customerId().equals(userId);
         boolean authorizedMerchant = merchantStaff && merchants.resolveActingMerchant(userId)
                 .filter(reservation.merchantId()::equals).isPresent();
@@ -187,7 +180,11 @@ public class ReservationService {
         int safeSize = Math.min(size, 50);
         if (page > Integer.MAX_VALUE / safeSize) throw new InvalidReservationRequestException("page is too large.");
         Instant now = clock.instant();
-        reservations.expireActive(now);
+        List<Reservation> expiredBatch;
+        do {
+            expiredBatch = reservations.findExpiredForUpdate(now, 100);
+            for (Reservation expired : expiredBatch) expireReservation(expired, now, locale);
+        } while (!expiredBatch.isEmpty());
         ReservationFilter filter = ReservationFilter.parse(status);
         List<ReservationResponse> items = reservations.list(customerId, filter, now, safeSize, page * safeSize)
                 .stream().map(reservation -> ReservationResponse.from(reservation, locale, now)).toList();
@@ -309,15 +306,7 @@ public class ReservationService {
         if (now.isBefore(reservation.pickupStart()))
             throw new ReservationConflictException("The pickup window has not started yet.");
         if (!now.isBefore(reservation.pickupEnd())) {
-            Reservation expired = reservation.expire(now);
-            if (!reservations.updateStatus(expired, reservation.status()))
-                throw new ReservationConflictException("The reservation changed while it was being expired.");
-            reservations.markPickupCredentialsUsed(reservation.id(), now);
-            notificationOutbox.enqueue(reservation.customerId(), "RESERVATION_EXPIRED",
-                    localized(locale, "Réservation expirée", "Reservation expired", "انتهى الحجز"),
-                    localized(locale, "Le créneau de retrait est terminé.", "The pickup window has ended.", "انتهى موعد الاستلام."),
-                    localized(locale, "Découvrir les paniers", "Explore baskets", "استكشف السلال"),
-                    "/offers");
+            Reservation expired = expireReservation(reservation, now, locale);
             return ReservationResponse.from(expired, locale, now);
         }
         Reservation completed = reservation.complete(now);
@@ -331,6 +320,22 @@ public class ReservationService {
                 null, null);
         return ReservationResponse.from(completed, locale, now);
     }
+    private Reservation expireReservation(Reservation reservation, Instant now, Locale locale) {
+        Reservation expired = reservation.expire(now);
+        if (expired == reservation) return reservation;
+        if (!reservations.updateStatus(expired, reservation.status())) {
+            throw new ReservationConflictException("The reservation changed while it was being expired.");
+        }
+        offers.releaseUnits(reservation.offerId(), reservation.quantity());
+        reservations.markPickupCredentialsUsed(reservation.id(), now);
+        notificationOutbox.enqueue(reservation.customerId(), "RESERVATION_EXPIRED",
+                localized(locale, "Réservation expirée", "Reservation expired", "انتهى الحجز"),
+                localized(locale, "Le créneau de retrait est terminé.", "The pickup window has ended.", "انتهى موعد الاستلام."),
+                localized(locale, "Découvrir les paniers", "Explore baskets", "استكشف السلال"),
+                "/offers");
+        return expired;
+    }
+
     private static String localized(Locale locale, String french, String english, String arabic) {
         return switch (locale == null ? "fr" : locale.getLanguage()) {
             case "en" -> english;
@@ -341,6 +346,7 @@ public class ReservationService {
 
     private String issuePickupCredential(Reservation reservation, Instant now) {
         if (reservation.status() != ReservationStatus.CONFIRMED || !reservation.pickupEnd().isAfter(now)) return null;
+        reservations.markPickupCredentialsUsed(reservation.id(), now);
         String token = references.pickupQrToken();
         reservations.insertPickupCredential(reservation.id(),
                 ReservationReferenceGenerator.hashPickupQrToken(token), reservation.pickupEnd(), now);
