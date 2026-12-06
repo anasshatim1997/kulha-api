@@ -320,7 +320,7 @@ class ReservationIntegrationTest extends AbstractApiIntegrationTest {
         MockHttpServletResponse created = create(token, fixture, 2);
         String reference = field(created, "reference");
         jdbc.sql("UPDATE reservation.reservations SET pickup_start=:start, pickup_end=:end WHERE reference=:ref")
-                .param("start", db(Instant.now().minusSeconds(120))).param("start", db(Instant.now().minusSeconds(120))).param("end", db(Instant.now().minusSeconds(5))).param("ref", reference).update();
+                .param("start", db(Instant.now().minusSeconds(120))).param("end", db(Instant.now().minusSeconds(5))).param("ref", reference).update();
 
         MockHttpServletResponse detail = doGet("/api/v1/reservations/" + reference, token);
 
@@ -342,7 +342,7 @@ class ReservationIntegrationTest extends AbstractApiIntegrationTest {
         MockHttpServletResponse created = create(token, fixture, 3);
         String reference = field(created, "reference");
         jdbc.sql("UPDATE reservation.reservations SET pickup_start=:start, pickup_end=:end WHERE reference=:ref")
-                .param("start", db(Instant.now().minusSeconds(120))).param("start", db(Instant.now().minusSeconds(120))).param("end", db(Instant.now().minusSeconds(5))).param("ref", reference).update();
+                .param("start", db(Instant.now().minusSeconds(120))).param("end", db(Instant.now().minusSeconds(5))).param("ref", reference).update();
 
         ExecutorService executor = Executors.newFixedThreadPool(2);
         CountDownLatch ready = new CountDownLatch(2);
@@ -435,7 +435,7 @@ class ReservationIntegrationTest extends AbstractApiIntegrationTest {
         String pickupCode = field(created, "pickupCode");
         jdbc.sql("UPDATE reservation.reservations SET pickup_start=:start, pickup_end=:end WHERE reference=:ref")
                 .param("start", db(Instant.now().minusSeconds(120)))
-                .param("start", db(Instant.now().minusSeconds(120))).param("start", db(Instant.now().minusSeconds(120))).param("end", db(Instant.now().minusSeconds(5))).param("ref", reference).update();
+                .param("start", db(Instant.now().minusSeconds(120))).param("end", db(Instant.now().minusSeconds(5))).param("ref", reference).update();
 
         MockHttpServletResponse response = doPost("/api/v1/reservations/collect",
                 "{\"reference\":\"%s\",\"pickupCode\":\"%s\"}".formatted(reference, pickupCode),
