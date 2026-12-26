@@ -53,6 +53,9 @@ public abstract class AbstractApiIntegrationTest {
         jdbc.sql("DELETE FROM reservation.reservations").update();
         jdbc.sql("DELETE FROM offer.idempotency_keys").update();
         jdbc.sql("DELETE FROM offer.offers").update();
+        jdbc.sql("DELETE FROM merchant.merchant_document_reviews").update();
+        jdbc.sql("DELETE FROM merchant.merchant_documents").update();
+        jdbc.sql("DELETE FROM merchant.merchant_document_requests").update();
         jdbc.sql("DELETE FROM merchant.merchants").update();
         jdbc.sql("DELETE FROM identity.users").update();
         jdbc.sql("TRUNCATE admin.audit_log").update();

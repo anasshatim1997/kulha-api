@@ -19,6 +19,11 @@ import ma.kulha.offer.domain.event.OfferExpiryBatchEvent;
 import ma.kulha.offer.domain.model.Offer;
 import ma.kulha.offer.domain.model.OfferStatus;
 import ma.kulha.offer.domain.repository.OfferRepository;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -40,13 +45,16 @@ class OfferSearchIndexListener {
     private final Clock clock;
     private final long cutoffMinutes;
     private final boolean syncEvents;
+    private final Counter indexingFailures;
+    private final Counter indexedOffers;
     private final ConcurrentHashMap<UUID, Long> pending = new ConcurrentHashMap<>();
-    private volatile long nextRetryAt;
+    private volatile long nextRetryAtNanos;
     private long retryDelayMillis = 1000;
 
+    @Autowired
     OfferSearchIndexListener(OfferRepository offers, MerchantPublicApi merchants, ElasticsearchOfferSearch search,
             Clock clock, @Value("${app.offer.reservation-cutoff-minutes:30}") long cutoffMinutes,
-            @Value("${app.search.elasticsearch.sync-events:false}") boolean syncEvents) {
+            @Value("${app.search.elasticsearch.sync-events:false}") boolean syncEvents, MeterRegistry meterRegistry) {
         this.offers = offers;
         this.merchants = merchants;
         this.search = search;
@@ -54,6 +62,14 @@ class OfferSearchIndexListener {
         if (cutoffMinutes < 0) throw new IllegalArgumentException("app.offer.reservation-cutoff-minutes cannot be negative");
         this.cutoffMinutes = cutoffMinutes;
         this.syncEvents = syncEvents;
+        this.indexingFailures = Counter.builder("kulha.search.index.failures").register(meterRegistry);
+        this.indexedOffers = Counter.builder("kulha.search.indexed.offers").register(meterRegistry);
+        Gauge.builder("kulha.search.index.pending", pending, Map::size).register(meterRegistry);
+    }
+
+    OfferSearchIndexListener(OfferRepository offers, MerchantPublicApi merchants, ElasticsearchOfferSearch search,
+            Clock clock, long cutoffMinutes, boolean syncEvents) {
+        this(offers, merchants, search, clock, cutoffMinutes, syncEvents, new SimpleMeterRegistry());
     }
 
     @EventListener
@@ -83,8 +99,8 @@ class OfferSearchIndexListener {
     @Scheduled(fixedDelayString = "${app.search.elasticsearch.retry-delay-ms:1000}",
             initialDelayString = "${app.search.elasticsearch.initial-delay-ms:1000}")
     void processPending() {
-        long nowMillis = System.currentTimeMillis();
-        if (nowMillis < nextRetryAt) return;
+        long nowNanos = System.nanoTime();
+        if (nextRetryAtNanos != 0 && nowNanos - nextRetryAtNanos < 0) return;
         Map<UUID, Long> pendingBatch = pending.entrySet().stream().limit(BATCH_SIZE)
                 .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (first, second) -> first,
                         java.util.LinkedHashMap::new));
@@ -115,14 +131,17 @@ class OfferSearchIndexListener {
             }
             List<UUID> deletes = ids.stream().filter(id -> !upsertIds.contains(id)).toList();
             search.applyBatch(upserts, deletes);
+            indexedOffers.increment(ids.size());
             pendingBatch.forEach((id, version) -> pending.remove(id, version));
             retryDelayMillis = 1000;
-            nextRetryAt = 0;
+            nextRetryAtNanos = 0;
         } catch (RuntimeException exception) {
-            nextRetryAt = nowMillis + retryDelayMillis;
+            indexingFailures.increment();
+            long retryInMillis = retryDelayMillis;
+            nextRetryAtNanos = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(retryInMillis);
             retryDelayMillis = Math.min(retryDelayMillis * 2, 60000);
             log.warn("Elasticsearch offer batch failed; {} IDs remain queued for retry in {} ms",
-                    ids.size(), nextRetryAt - nowMillis, exception);
+                    ids.size(), retryInMillis, exception);
         }
     }
 

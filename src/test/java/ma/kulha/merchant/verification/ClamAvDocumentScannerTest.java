@@ -34,6 +34,29 @@ class ClamAvDocumentScannerTest {
         }
     }
 
+    @Test
+    void failsClosedWhenScannerIsUnavailable() {
+        assertThrows(java.io.IOException.class,
+                () -> new ClamAvDocumentScanner("127.0.0.1", 1, 200).scan(new byte[]{1, 2, 3}));
+    }
+
+    @Test
+    void failsClosedWhenScannerResponseTimesOut() throws Exception {
+        try (ServerSocket server = new ServerSocket(0)) {
+            CompletableFuture<Void> connected = CompletableFuture.runAsync(() -> {
+                try (Socket socket = server.accept()) {
+                    socket.getInputStream().readNBytes(10);
+                    Thread.sleep(500);
+                } catch (Exception ignored) {
+                }
+            });
+            assertThrows(java.net.SocketTimeoutException.class,
+                    () -> new ClamAvDocumentScanner("127.0.0.1", server.getLocalPort(), 100)
+                            .scan(new byte[]{1, 2, 3}));
+            connected.get(2, TimeUnit.SECONDS);
+        }
+    }
+
     private String receive(ServerSocket server, String response) {
         try (Socket socket = server.accept();
              DataInputStream input = new DataInputStream(socket.getInputStream());
