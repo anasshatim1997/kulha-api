@@ -27,6 +27,9 @@ class JdbcMerchantRepositoryTest {
 
     @BeforeEach
     void cleanTable() {
+        jdbc.sql("DELETE FROM merchant.merchant_document_reviews").update();
+        jdbc.sql("DELETE FROM merchant.merchant_documents").update();
+        jdbc.sql("DELETE FROM merchant.merchant_document_requests").update();
         jdbc.sql("DELETE FROM merchant.merchants").update();
     }
 
